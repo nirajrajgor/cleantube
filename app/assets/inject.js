@@ -392,6 +392,12 @@
     for (var i = 0; i < vs.length; i++) if (vs[i].currentSrc) return vs[i];
     return vs[0] || null;
   };
+  // YouTube ignores a watch address equal to the last one it opened, so the video you
+  // just backed out of would not open again. A number makes every address new.
+  var opened = 0;
+  var watchUrl = function (id) {
+    return '#/watch?v=' + id + '&ct=' + (++opened);
+  };
   // Opening the video that is already on screen changes nothing, so start it over instead.
   var restart = function () {
     var v = mainVideo();
@@ -402,7 +408,7 @@
   window.__ctRemote = {
     play: function (id) {
       if (watchId() === id) restart();
-      else location.hash = '#/watch?v=' + id;
+      else location.hash = watchUrl(id);
     },
     pause: function () { var v = mainVideo(); if (v) v.pause(); },
     resume: function () { var v = mainVideo(); if (v) v.play(); },
@@ -425,14 +431,14 @@
       if (!/^[\w-]{11}$/.test(next)) return;
       e.stopImmediatePropagation();
       if (next === id) restart();
-      else location.replace('#/watch?v=' + next);
+      else location.replace(watchUrl(next));
     }, true);
     // If YouTube's autoplay replaced a queued song at its end, the app answers with
     // the next queued song, and we open that instead.
     window.addEventListener('hashchange', function () {
       var next = '';
       try { next = String(Native.watching(watchId()) || ''); } catch (err) {}
-      if (/^[\w-]{11}$/.test(next)) location.replace('#/watch?v=' + next);
+      if (/^[\w-]{11}$/.test(next)) location.replace(watchUrl(next));
     });
     // Tell the app where the video is, only when that changes course. Phones work out
     // the position in between, so nothing runs on every frame or every second.

@@ -52,7 +52,7 @@ final class PhoneRemote {
             "add", "remove", "move", "save", "playPlaylist", "deletePlaylist",
             "playHistory", "removeHistory", "clearHistory"));
     // Videos opened on the TV, newest first. Older ones drop off.
-    private static final int HISTORY_SIZE = 50;
+    private static final int HISTORY_SIZE = 200;
     private static final Pattern VIDEO_ID = Pattern.compile("[A-Za-z0-9_-]{11}");
     private static final Charset UTF8 = Charset.forName("UTF-8");
     // Signed-out search through YouTube's web API. No cookies are sent, so no account is used.

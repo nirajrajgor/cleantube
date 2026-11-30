@@ -157,12 +157,12 @@ public class MainActivity extends Activity implements PhoneRemote.Player, Update
     // ---------- Phone remote ----------
 
     @Override
-    public void playVideo(final String id) {
+    public void playVideo(final String id, final int from) {
         // id is checked to be 11 safe characters before it gets here.
         runOnUiThread(() -> {
             if (web == null) return;
-            if (pageReady) remoteCall("play('" + id + "')");
-            else web.loadUrl(HOME + "#/watch?v=" + id);
+            if (pageReady) remoteCall("play('" + id + "'," + from + ")");
+            else web.loadUrl(HOME + "#/watch?v=" + id + (from > 0 ? "&t=" + from : ""));
         });
     }
 
@@ -259,6 +259,7 @@ public class MainActivity extends Activity implements PhoneRemote.Player, Update
     @Override
     protected void onPause() {
         super.onPause();
+        if (remote != null) remote.onAppPaused();
         web.onPause();
         CookieManager.getInstance().flush();
     }
@@ -267,6 +268,7 @@ public class MainActivity extends Activity implements PhoneRemote.Player, Update
     protected void onResume() {
         super.onResume();
         web.onResume();
+        remoteCall("sync()");   // the video may have gone on or stopped while we were away
         ip = localIp();   // the TV may have joined another network meanwhile
         updateBadge();
     }

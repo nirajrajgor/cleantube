@@ -40,7 +40,8 @@ final class PhoneRemote {
 
     /** What the remote needs from the app. */
     interface Player {
-        void playVideo(String id);
+        /** Opens the video at second "from". 0 is the start. */
+        void playVideo(String id, int from);
         void pauseVideo(boolean pause);
         void seekVideo(double seconds);
         void remoteReady();
@@ -52,7 +53,7 @@ final class PhoneRemote {
             "add", "remove", "move", "save", "playPlaylist", "deletePlaylist",
             "playHistory", "removeHistory", "clearHistory"));
     // Videos opened on the TV, newest first. Older ones drop off.
-    private static final int HISTORY_SIZE = 50;
+    private static final int HISTORY_SIZE = 200;
     private static final Pattern VIDEO_ID = Pattern.compile("[A-Za-z0-9_-]{11}");
     private static final Charset UTF8 = Charset.forName("UTF-8");
     // Signed-out search through YouTube's web API. No cookies are sent, so no account is used.
@@ -78,9 +79,10 @@ final class PhoneRemote {
     // Guarded by this.
     private JSONArray queue;
     private JSONArray playlists;   // [{name, items: [video]}]
-    private JSONArray history;     // [video + at], newest first
+    private JSONArray history;     // [video + at + pos], newest first; pos is where it resumes
     private String watching = "";  // video on the TV's watch page, "" when not watching
     private int current = -1;      // index in queue playing on the TV, -1 = none
+    private int left = -1;         // what current was when the queue last stopped following the TV
     private boolean paused;
     private long playStarted;      // when we last asked the TV to play, for onWatching
     // Playback position, reported by the TV page only when it changes course
@@ -88,6 +90,7 @@ final class PhoneRemote {
     private double pos, dur, rate = 1;
     private boolean advancing;
     private long posAt;
+    private boolean played;        // the video on the TV has played, so pos and dur are its own
     private long version;          // bumped on every change; phones listening get the new state
 
     PhoneRemote(Context context, Player player, Updater updater, String page) {
@@ -401,15 +404,27 @@ final class PhoneRemote {
                 String id = c.optString("id");
                 JSONObject v = findVideo(history, id);
                 if (v == null) break;
-                if (id.equals(currentId())) {
-                    playAt(current);
-                    break;
+                // "resume" starts it where it was left. The video on the TV now carries
+                // on from where it is, also in its last 30 seconds, where it has no place.
+                int from = 0;
+                if (c.optBoolean("resume")) {
+                    double p = position();
+                    from = id.equals(watching) && played && dur > 0 && p >= 10 ? (int) p : v.optInt("pos");
                 }
                 int at = current >= 0 ? current + 1 : queue.length();
-                if (!inQueue(at) || !id.equals(queue.optJSONObject(at).optString("id"))) {
+                int have = indexInQueue(id);
+                if (id.equals(currentId())) {
+                    at = current;
+                } else if (current < 0 && have >= 0) {
+                    // Nothing from the queue is playing, so its copy there is enough.
+                    // Back then Resume would otherwise add one more copy each time.
+                    // If the queue holds it twice, the copy that played last goes on.
+                    JSONObject was = queue.optJSONObject(left);
+                    at = was != null && id.equals(was.optString("id")) ? left : have;
+                } else if (!inQueue(at) || !id.equals(queue.optJSONObject(at).optString("id"))) {
                     queue = insert(queue, at, cleanVideo(v));
                 }
-                playAt(at);
+                playAt(at, from);
                 break;
             }
             case "removeHistory": {
@@ -452,13 +467,18 @@ final class PhoneRemote {
     }
 
     private void playAt(int i) {
+        playAt(i, 0);
+    }
+
+    private void playAt(int i, int from) {
         if (!inQueue(i)) return;
         select(i);
-        player.playVideo(currentId());
+        player.playVideo(currentId(), from);
     }
 
     /** Marks queue item i as the one on the TV, without telling the TV to play it. */
     private void select(int i) {
+        keepPlace();
         current = i;
         paused = false;
         pos = dur = 0;
@@ -468,6 +488,14 @@ final class PhoneRemote {
 
     private String currentId() {
         return inQueue(current) ? queue.optJSONObject(current).optString("id") : "";
+    }
+
+    private int indexInQueue(String id) {
+        for (int i = 0; i < queue.length(); i++) {
+            JSONObject v = queue.optJSONObject(i);
+            if (v != null && v.optString("id").equals(id)) return i;
+        }
+        return -1;
     }
 
     private static JSONObject findVideo(JSONArray list, String id) {
@@ -526,6 +554,7 @@ final class PhoneRemote {
             select(current + 1);
             next = currentId();
         } else {
+            left = current;
             current = -1;
         }
         changed();
@@ -543,6 +572,8 @@ final class PhoneRemote {
         // When the queue picks the same video, the page stays put, so it counts too.
         // The same one again is the same viewing.
         if ((next.isEmpty() || next.equals(id)) && !id.equals(watching)) {
+            keepPlace();
+            played = false;
             watching = id;
             remember(id);
             changed();   // phones show the new history row even if nothing else changes
@@ -560,6 +591,7 @@ final class PhoneRemote {
             changed();
             return currentId();
         }
+        left = current;
         current = -1;
         changed();
         return "";
@@ -572,11 +604,12 @@ final class PhoneRemote {
     private void remember(String id) {
         if (!VIDEO_ID.matcher(id).matches()) return;
         try {
-            JSONObject v = findVideo(history, id);
-            if (v == null) v = findVideo(queue, id);
+            JSONObject old = findVideo(history, id);
+            JSONObject v = old != null ? old : findVideo(queue, id);
             v = v != null ? cleanVideo(v) : new JSONObject().put("id", id).put("title", "")
                     .put("channel", "").put("length", "");
             v.put("at", System.currentTimeMillis());
+            if (old != null && old.has("pos")) v.put("pos", old.optInt("pos"));
             JSONArray out = new JSONArray().put(v);
             for (int i = 0; i < history.length() && out.length() < HISTORY_SIZE; i++) {
                 JSONObject h = history.optJSONObject(i);
@@ -620,6 +653,36 @@ final class PhoneRemote {
         prefs.edit().putString("history", history.toString()).apply();
     }
 
+    /**
+     * Writes where the video on the TV is into its history row, so the phone can
+     * resume it there. Runs when the video stops, is left, or the app goes to the
+     * background. A video left in its last 30 seconds counts as finished and
+     * starts over. Under 10 seconds is not a viewing, so the row keeps what it had.
+     */
+    private void keepPlace() {
+        JSONObject v = findVideo(history, watching);
+        double p = position();
+        if (v == null || !played || dur <= 0 || p < 10) return;
+        int place = nearEnd() ? 0 : (int) p;
+        if (place == v.optInt("pos")) return;
+        try {
+            if (place == 0) v.remove("pos");
+            else v.put("pos", place);
+            saveHistory();
+        } catch (JSONException ignored) {}
+    }
+
+    /**
+     * The app went to the background or the TV went to sleep. The page may not get
+     * to report its pause, so the position stops here until it reports again.
+     */
+    synchronized void onAppPaused() {
+        keepPlace();
+        pos = position();
+        advancing = false;
+        changed();
+    }
+
     /** True when our song was in its last 30 seconds, where YouTube shows "Up next". */
     private boolean nearEnd() {
         if (dur <= 0) return false;
@@ -641,6 +704,10 @@ final class PhoneRemote {
         advancing = isAdvancing;
         posAt = SystemClock.elapsedRealtime();
         if (current >= 0) paused = isPaused;
+        // Each stop writes the place, so a paused video can be resumed from the phone
+        // and a power cut loses little.
+        if (isAdvancing) played = true;
+        else keepPlace();
         // A video picked on the TV has no length yet: take it from the player once it
         // plays. A pause right after a video change can still carry the old video's length.
         JSONObject v = findVideo(history, watching);

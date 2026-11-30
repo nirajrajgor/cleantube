@@ -137,8 +137,14 @@ nav .pip{position:absolute;top:6px;left:calc(50% + 8px);width:10px;height:10px;b
 .hint{font-size:13px;color:var(--muted);margin:10px 0 0}
 .hint.err{color:var(--pri)}
 #hisClear{margin-top:12px}
-#his li{cursor:pointer}
-#his .thumb::after{content:"";position:absolute;left:50%;top:50%;width:28px;height:28px;margin:-14px 0 0 -14px;border-radius:50%;background:rgba(0,0,0,.6) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='%23fff' d='M8 5v14l11-7z'/%3E%3C/svg%3E") center/16px no-repeat}
+#his li{cursor:pointer;flex-wrap:wrap;row-gap:8px}
+.hbar{flex:0 0 100%;min-width:0;display:flex;gap:6px}
+.hbar .btn{flex:1 1 auto;justify-content:center;min-width:0;overflow:hidden;padding:8px 4px;font-weight:600}
+.hbar .go{color:var(--pri)}
+.hbar .done{color:var(--ok);opacity:1}
+.pg{position:absolute;left:0;right:0;bottom:0;height:3px;background:linear-gradient(var(--pri),var(--pri)) no-repeat rgba(255,255,255,.4)}
+.pg:not([hidden])+em{bottom:6px}
+@media (max-width:350px){.hbar svg{display:none}}
 </style>
 </head><body>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
@@ -227,7 +233,7 @@ nav .pip{position:absolute;top:6px;left:calc(50% + 8px);width:10px;height:10px;b
 </div></nav>
 <div class="toast" id="toast"></div>
 
-<template id="t-video"><li><div class="thumb"><img loading="lazy" decoding="async" alt=""><em></em></div><div class="meta"><b></b><span></span></div><div class="act"></div></li></template>
+<template id="t-video"><li><div class="thumb"><img loading="lazy" decoding="async" alt=""><i class="pg" hidden></i><em></em></div><div class="meta"><b></b><span></span></div><div class="act"></div></li></template>
 
 <script>
 (function(){
@@ -239,6 +245,7 @@ var results=[],resultsFor='';
 
 // ---------- Helpers ----------
 function fmt(t){t=Math.max(0,Math.floor(t||0));var h=Math.floor(t/3600),m=Math.floor(t%3600/60),s=t%60;return (h?h+':'+(m<10?'0':''):'')+m+':'+(s<10?'0':'')+s}
+function secs(t){return String(t||'').split(':').reduce(function(a,x){return a*60+(+x||0)},0)}
 function thumb(id){return 'https://i.ytimg.com/vi/'+id+'/mqdefault.jpg'}
 function icon(n){return '<svg><use href="#i-'+n+'"/></svg>'}
 var toastT;
@@ -357,8 +364,9 @@ function renderLists(){
   $('plsEmpty').hidden=S.playlists.length>0;
 }
 
-// Recently watched: tapping a row plays it right after the current video, + adds it
-// to the end of the queue, x takes it out of the history.
+// Recently watched. A video left partway has a saved place: tapping its row or
+// Resume starts it there, Start over starts it from 0. Both play right after the
+// current video. Queue adds it to the end of the queue, x takes it out of the history.
 function ago(t){
   var m=Math.floor((Date.now()-t)/60000),h=Math.floor(m/60),d=Math.floor(h/24);
   if(m<1)return 'Just now';if(m<60)return m+' min ago';if(h<24)return h+'h ago';
@@ -368,16 +376,25 @@ function ago(t){
 function renderHistory(){
   var list=S.history||[],inQ={};S.queue.forEach(function(v){inQ[v.id]=1});
   sync($('his'),list,function(v){return v.id},function(row,v){
-    var when=ago(v.at),sg=[v.id,v.title,v.length,when,inQ[v.id]?1:0].join();
+    var at=v.pos||0,len=secs(v.length);
+    var when=ago(v.at),sg=[v.id,v.title,v.length,when,inQ[v.id]?1:0,at].join();
     if(row._sig===sg)return sg;
     setVideo(row,v);
     if(!v.title)row.querySelector('b').textContent='YouTube video';
     row.querySelector('span').textContent=(v.channel?v.channel+' \u00b7 ':'')+when;
-    row.dataset.hplay=v.id;
+    var pg=row.querySelector('.pg');
+    pg.hidden=!(at&&len);pg.style.backgroundSize=(len?Math.min(100,at/len*100):0)+'% 100%';
+    delete row.dataset.hplay;delete row.dataset.hres;
+    row.dataset[at?'hres':'hplay']=v.id;
     row.querySelector('.act').innerHTML=
-      (inQ[v.id]?'<button class="ib add done" disabled aria-label="In queue">'+icon('check')+'</button>'
-        :'<button class="ib" data-add="'+v.id+'" aria-label="Add to queue">'+icon('plus')+'</button>')+
       '<button class="tb" data-hrm="'+v.id+'" aria-label="Remove from history">'+icon('x')+'</button>';
+    var bar=row.querySelector('.hbar');
+    if(!bar){bar=row.appendChild(document.createElement('div'));bar.className='hbar'}
+    bar.innerHTML=
+      (at?'<button class="btn sm go" data-hres="'+v.id+'">'+icon('play')+'Resume '+fmt(at)+'</button>':'')+
+      '<button class="btn sm" data-hplay="'+v.id+'">'+(at?'Start over':icon('play')+'Play')+'</button>'+
+      (inQ[v.id]?'<button class="btn sm done" disabled>'+icon('check')+'Queued</button>'
+        :'<button class="btn sm" data-add="'+v.id+'">'+icon('plus')+'Queue</button>');
     return sg;
   });
   $('hisClear').hidden=!list.length;$('hisEmpty').hidden=list.length>0;
@@ -626,7 +643,7 @@ $('saveForm').addEventListener('submit',function(e){
   $('nm').value='';$('nm').blur();post({action:'save',name:name}).then(function(){toast('Saved "'+name+'"')});
 });
 document.addEventListener('click',function(e){
-  var b=e.target.closest('button,li[data-play],li[data-hplay]');if(!b)return;var d=b.dataset;
+  var b=e.target.closest('button,li[data-play],li[data-hplay],li[data-hres]');if(!b)return;var d=b.dataset;
   if(d.tab){
     document.querySelectorAll('nav button').forEach(function(x){x.classList.toggle('sel',x===b)});
     ['search','queue','lists','settings'].forEach(function(t){$('v-'+t).hidden=t!==d.tab});
@@ -640,6 +657,7 @@ document.addEventListener('click',function(e){
   if(b.id==='upInstall'){post({action:'installUpdate'});toast('Starting update on TV');return}
   if(b.id==='hisClear'){if(confirm('Clear the watch history on this TV?'))post({action:'clearHistory'});return}
   if(d.hrm!=null){post({action:'removeHistory',id:d.hrm});return}
+  if(d.hres!=null){post({action:'playHistory',id:d.hres,resume:true}).then(function(){toast('Resuming on TV')});return}
   if(d.hplay!=null){post({action:'playHistory',id:d.hplay}).then(function(){toast('Playing on TV')});return}
   if(d.add!=null){var v=results.concat(sugItems,S.history||[]).filter(function(x){return x.id===d.add})[0];if(!v)return;b.disabled=true;post({action:'add',video:v}).then(function(){toast('Added to queue')})}
   else if(d.rm!=null){

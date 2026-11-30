@@ -393,22 +393,24 @@
     return vs[0] || null;
   };
   // YouTube ignores a watch address equal to the last one it opened, so the video you
-  // just backed out of would not open again. A number makes every address new.
+  // just backed out of would not open again. A number makes every address new. "t" is
+  // the second YouTube starts the video at.
   var opened = 0;
-  var watchUrl = function (id) {
-    return '#/watch?v=' + id + '&ct=' + (++opened);
+  var watchUrl = function (id, from) {
+    return '#/watch?v=' + id + (from > 0 ? '&t=' + Math.floor(from) : '') + '&ct=' + (++opened);
   };
-  // Opening the video that is already on screen changes nothing, so start it over instead.
-  var restart = function () {
+  // Opening the video that is already playing changes nothing, so move it instead.
+  var restart = function (from) {
     var v = mainVideo();
     if (!v) return;
-    v.currentTime = 0;
+    v.currentTime = from || 0;
     v.play();
   };
   window.__ctRemote = {
-    play: function (id) {
-      if (watchId() === id) restart();
-      else location.hash = watchUrl(id);
+    play: function (id, from) {
+      var v = mainVideo();
+      if (watchId() === id && v && v.readyState) restart(from);
+      else location.hash = watchUrl(id, from);
     },
     pause: function () { var v = mainVideo(); if (v) v.pause(); },
     resume: function () { var v = mainVideo(); if (v) v.play(); },
@@ -435,11 +437,14 @@
     }, true);
     // If YouTube's autoplay replaced a queued song at its end, the app answers with
     // the next queued song, and we open that instead.
-    window.addEventListener('hashchange', function () {
+    var watching = function () {
       var next = '';
       try { next = String(Native.watching(watchId()) || ''); } catch (err) {}
       if (/^[\w-]{11}$/.test(next)) location.replace(watchUrl(next));
-    });
+    };
+    window.addEventListener('hashchange', watching);
+    // A page that opens straight on a video has no address change to report it.
+    if (watchId()) watching();
     // Tell the app where the video is, only when that changes course. Phones work out
     // the position in between, so nothing runs on every frame or every second.
     var report = function (e) {
@@ -453,6 +458,11 @@
     ['playing', 'pause', 'seeked', 'waiting', 'durationchange', 'ratechange'].forEach(function (t) {
       document.addEventListener(t, report, true);
     });
+    // The app asks for this when it comes back to the front, where no event may fire.
+    window.__ctRemote.sync = function () {
+      var v = mainVideo();
+      if (v) report({ target: v });
+    };
   }
 
   // "Exit YouTube?" -> Yes closes the app.

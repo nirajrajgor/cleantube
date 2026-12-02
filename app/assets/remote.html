@@ -693,7 +693,7 @@ document.addEventListener('click',function(e){
   }
   if(b.id==='sugRefresh'){if(S.queue.length)loadSug(true);return}
   if(b.id==='upCheck'){post({action:'checkUpdate'});return}
-  if(b.id==='upInstall'){post({action:'installUpdate'});toast('Starting update on TV');return}
+  if(b.id==='upInstall'){post({action:'installUpdate'}).then(function(ok){if(ok)toast('Starting update on TV')});return}
   // History and playlists can't be put back, so removing from them asks first and says when it's done.
   if(b.id==='hisClear'){if(confirm('Clear the watch history on this TV?'))post({action:'clearHistory'}).then(function(ok){if(ok)toast('History cleared')});return}
   if(d.hrm!=null){

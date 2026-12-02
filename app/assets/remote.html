@@ -661,6 +661,9 @@ window.addEventListener('scroll',miniCheck,{passive:true});
 $('playAll').addEventListener('click',function(){post({action:'play',index:0})});
 $('saveForm').addEventListener('submit',function(e){
   e.preventDefault();var name=$('nm').value.trim();if(!name){$('nm').focus();return}
+  // The TV replaces a playlist saved under the same name, so ask before one is lost.
+  var old=S.playlists.filter(function(p){return p.name===name})[0],n=S.queue.length;
+  if(old&&!confirm('Replace "'+name+'", '+old.count+(old.count===1?' video':' videos')+', with '+(n===1?'this one':'these '+n)+'?'))return;
   $('nm').value='';$('nm').blur();post({action:'save',name:name}).then(function(ok){if(ok)toast('Saved "'+name+'"')});
 });
 document.addEventListener('click',function(e){
@@ -695,7 +698,12 @@ document.addEventListener('click',function(e){
     var i=+d.rm,gone=S.queue[i],was=i===S.current;if(!gone)return;
     post({action:'remove',index:i}).then(function(ok){if(ok)toast('Removed "'+gone.title+'"','Undo',function(){post({action:'add',video:gone,index:i,current:was})})});
   }
-  else if(d.pl!=null)post({action:'playPlaylist',name:S.playlists[+d.pl].name}).then(function(ok){if(ok)toast('Playing on TV')});
+  else if(d.pl!=null){
+    // The TV swaps the whole queue for the playlist, so ask before a queue is lost.
+    var pl=S.playlists[+d.pl],n=S.queue.length;
+    if(n&&!confirm('Replace the '+n+(n===1?' video':' videos')+' in the queue with "'+pl.name+'"?'))return;
+    post({action:'playPlaylist',name:pl.name}).then(function(ok){if(ok)toast('Playing "'+pl.name+'"')});
+  }
   else if(d.del!=null){var p=S.playlists[+d.del];if(confirm('Delete playlist "'+p.name+'"?'))post({action:'deletePlaylist',name:p.name})}
   else if(d.play!=null&&+d.play!==S.current)post({action:'play',index:+d.play});
 });

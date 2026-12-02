@@ -82,7 +82,7 @@ li.now{border-color:var(--pri)}
 .ib{width:36px;height:36px;border-radius:50%;border:1px solid var(--line);background:transparent;display:grid;place-items:center;padding:0}
 .ib:disabled{opacity:.3;cursor:default}
 .ib.add{background:var(--pri);border-color:var(--pri);color:var(--pri-fg)}
-.ib.add.done,.ib.add.done:disabled{background:transparent;border-color:var(--line);color:var(--ok);opacity:1}
+.ib.add.done{background:transparent;border-color:var(--line);color:var(--ok);cursor:default}
 .ib svg{width:18px;height:18px}
 .sk li{border-color:transparent}
 .sk .thumb,.sk .bar{animation:pulse 1.2s ease-in-out infinite}
@@ -137,7 +137,7 @@ nav .pip{position:absolute;top:6px;left:calc(50% + 8px);width:10px;height:10px;b
 .hint{font-size:13px;color:var(--muted);margin:10px 0 0}
 .hint.err{color:var(--pri)}
 #hisClear{margin-top:12px}
-#his li{cursor:pointer;flex-wrap:wrap;row-gap:8px}
+#his li{flex-wrap:wrap;row-gap:8px}
 .hbar{flex:0 0 100%;min-width:0;display:flex;gap:6px}
 .hbar .btn{flex:1 1 auto;justify-content:center;min-width:0;overflow:hidden;padding:8px 4px;font-weight:600}
 .hbar .go{color:var(--pri)}
@@ -191,7 +191,13 @@ nav .pip{position:absolute;top:6px;left:calc(50% + 8px);width:10px;height:10px;b
   <section id="v-search">
     <div class="sbox"><svg><use href="#i-search"/></svg><input id="q" type="search" placeholder="Search YouTube" aria-label="Search YouTube" enterkeyhint="search" autocomplete="off"><button class="clr" id="clr" aria-label="Clear" hidden><svg><use href="#i-x"/></svg></button></div>
     <ul id="res"></ul>
-    <div class="empty" id="resEmpty">Type to search. Results show as you type.</div>
+    <div class="empty" id="resEmpty" hidden></div>
+    <div id="hisBox">
+      <div class="sec"><div><b>Recently watched</b><small>The last 200 videos on this TV</small></div></div>
+      <ul id="his"></ul>
+      <div class="empty" id="hisEmpty">Videos you watch on the TV show up here.</div>
+      <button class="btn wide" id="hisClear" type="button">Clear history</button>
+    </div>
   </section>
 
   <section id="v-queue" hidden>
@@ -218,10 +224,6 @@ nav .pip{position:absolute;top:6px;left:calc(50% + 8px);width:10px;height:10px;b
       <button class="btn wide" id="upCheck" type="button">Check for updates</button>
       <p class="hint" id="upHint" hidden></p>
     </div>
-    <div class="sec"><div><b>Recently watched</b><small>The last 200 videos on this TV</small></div></div>
-    <ul id="his"></ul>
-    <div class="empty" id="hisEmpty">Videos you watch on the TV show up here.</div>
-    <button class="btn wide" id="hisClear" type="button">Clear history</button>
   </section>
 </div>
 
@@ -280,9 +282,12 @@ function setVideo(row,v){
 }
 
 // ---------- Talking to the TV ----------
+// Resolves to true when the TV took the command, false when it couldn't be reached.
+// A failure always says so in a toast: the banner at the top can be scrolled out of view.
 function post(body){
   return fetch('/api/cmd',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})
-    .then(function(r){if(!r.ok)throw 0;return r.json()}).then(apply).catch(function(){online(false)});
+    .then(function(r){if(!r.ok)throw 0;return r.json()}).then(apply)
+    .then(function(){return true},function(){online(false);toast("Couldn't reach the TV");return false});
 }
 // One open connection; the TV pushes the state when something changes.
 function listen(){
@@ -299,7 +304,14 @@ function apply(s){
   S=s;got=performance.now();online(true);
   var ids=s.queue.map(function(v){return v.id});
   var q=JSON.stringify([ids,s.current]);
-  if(q!==sig.queue){dragEnd(null,true);sig.queue=q;renderQueue();renderResults();renderSug();autoSuggest();renderHistory()}
+  if(q!==sig.queue){
+    dragEnd(null,true);sig.queue=q;
+    // A new queue row pushes the suggestions down. Scroll by the same amount, so
+    // the row just tapped stays under the finger and a second tap can't hit its neighbour.
+    var y=hold&&hold.isConnected?hold.getBoundingClientRect().top:null;
+    renderQueue();renderResults();renderSug();autoSuggest();renderHistory();
+    if(y!=null)window.scrollBy(0,hold.getBoundingClientRect().top-y);
+  }
   var h=JSON.stringify(s.history||[]);
   if(h!==sig.hist){sig.hist=h;renderHistory()}
   var p=JSON.stringify(s.playlists);
@@ -310,22 +322,27 @@ function apply(s){
 }
 
 // Rows with an add button: search results and suggestions.
+// adding: videos sent to the TV that it hasn't confirmed yet. hold: the row last tapped.
+var adding={},hold=null;
 function renderAddList(ul,items){
   var inQ={};S.queue.forEach(function(v){inQ[v.id]=1});
   sync(ul,items,function(v){return v.id},function(row,v){
-    var sg=v.id+(inQ[v.id]?1:0);
+    var have=inQ[v.id]||adding[v.id],sg=v.id+(have?1:0);
     if(row._sig===sg)return sg;
     setVideo(row,v);
     row.querySelector('span').textContent=v.channel;
-    row.querySelector('.act').innerHTML=inQ[v.id]
-      ?'<button class="ib add done" disabled aria-label="Added">'+icon('check')+'</button>'
+    row.querySelector('.act').innerHTML=have
+      ?'<button class="ib add done" data-have aria-label="Added">'+icon('check')+'</button>'
       :'<button class="ib add" data-add="'+v.id+'" aria-label="Add to queue">'+icon('plus')+'</button>';
     return sg;
   });
 }
+// An empty search box shows what was watched lately, the other way to find something to play.
 function renderResults(){
+  var idle=$('q').value.trim().length<2;
   renderAddList($('res'),results);
-  $('resEmpty').hidden=results.length>0||searching;
+  $('hisBox').hidden=!idle;
+  $('resEmpty').hidden=idle||results.length>0||searching;
 }
 
 function renderQueue(){
@@ -356,7 +373,7 @@ function renderLists(){
   var ul=$('pls');ul.textContent='';
   S.playlists.forEach(function(p,k){
     var li=document.createElement('li');
-    li.innerHTML='<div class="meta"><b></b><span></span></div><div class="act"><button class="btn pri" data-pl="'+k+'">'+icon('play')+'Play</button><button class="ib" data-del="'+k+'" aria-label="Delete playlist">'+icon('x')+'</button></div>';
+    li.innerHTML='<div class="meta"><b></b><span></span></div><div class="act"><button class="btn pri" data-pl="'+k+'">'+icon('play')+'Play</button><button class="tb" data-del="'+k+'" aria-label="Delete playlist">'+icon('x')+'</button></div>';
     li.querySelector('b').textContent=p.name;
     li.querySelector('span').textContent=p.count+(p.count===1?' video':' videos');
     ul.appendChild(li);
@@ -364,9 +381,10 @@ function renderLists(){
   $('plsEmpty').hidden=S.playlists.length>0;
 }
 
-// Recently watched. A video left partway has a saved place: tapping its row or
-// Resume starts it there, Start over starts it from 0. Both play right after the
-// current video. Queue adds it to the end of the queue, x takes it out of the history.
+// Recently watched, on the Search tab while the search box is empty. A video left
+// partway has a saved place: Resume starts it there, Start over starts it from 0.
+// Both play right after the current video, so only the buttons play, never a touch
+// on the row itself. Queue adds it to the end of the queue, x takes it out of the history.
 function ago(t){
   var m=Math.floor((Date.now()-t)/60000),h=Math.floor(m/60),d=Math.floor(h/24);
   if(m<1)return 'Just now';if(m<60)return m+' min ago';if(h<24)return h+'h ago';
@@ -377,15 +395,13 @@ function renderHistory(){
   var list=S.history||[],inQ={};S.queue.forEach(function(v){inQ[v.id]=1});
   sync($('his'),list,function(v){return v.id},function(row,v){
     var at=v.pos||0,len=secs(v.length);
-    var when=ago(v.at),sg=[v.id,v.title,v.length,when,inQ[v.id]?1:0,at].join();
+    var when=ago(v.at),have=inQ[v.id]||adding[v.id],sg=[v.id,v.title,v.length,when,have?1:0,at].join();
     if(row._sig===sg)return sg;
     setVideo(row,v);
     if(!v.title)row.querySelector('b').textContent='YouTube video';
     row.querySelector('span').textContent=(v.channel?v.channel+' \u00b7 ':'')+when;
     var pg=row.querySelector('.pg');
     pg.hidden=!(at&&len);pg.style.backgroundSize=(len?Math.min(100,at/len*100):0)+'% 100%';
-    delete row.dataset.hplay;delete row.dataset.hres;
-    row.dataset[at?'hres':'hplay']=v.id;
     row.querySelector('.act').innerHTML=
       '<button class="tb" data-hrm="'+v.id+'" aria-label="Remove from history">'+icon('x')+'</button>';
     var bar=row.querySelector('.hbar');
@@ -393,7 +409,7 @@ function renderHistory(){
     bar.innerHTML=
       (at?'<button class="btn sm go" data-hres="'+v.id+'">'+icon('play')+'Resume '+fmt(at)+'</button>':'')+
       '<button class="btn sm" data-hplay="'+v.id+'">'+(at?'Start over':icon('play')+'Play')+'</button>'+
-      (inQ[v.id]?'<button class="btn sm done" disabled>'+icon('check')+'Queued</button>'
+      (have?'<button class="btn sm done" disabled>'+icon('check')+'Queued</button>'
         :'<button class="btn sm" data-add="'+v.id+'">'+icon('plus')+'Queue</button>');
     return sg;
   });
@@ -451,7 +467,9 @@ function renderNow(){
   [$('npImg'),$('mnImg')].forEach(function(img){if(img.dataset.id!==cur.id){img.dataset.id=cur.id;img.src=thumb(cur.id)}});
   $('npT').textContent=$('mnT').textContent=cur.title;
   $('npState').textContent=S.paused?'Paused on TV':'Playing on TV';
-  [$('pp'),$('mPp')].forEach(function(pp){pp.innerHTML=icon(S.paused?'play':'pause');pp.setAttribute('aria-label',S.paused?'Play':'Pause')});
+  // Swap the icon in place. Replacing it detaches the element that was tapped, and the
+  // mini player then takes the tap for one on its title and scrolls to the top.
+  [$('pp'),$('mPp')].forEach(function(pp){pp.querySelector('use').setAttribute('href','#i-'+(S.paused?'play':'pause'));pp.setAttribute('aria-label',S.paused?'Play':'Pause')});
   $('next').disabled=$('mNext').disabled=S.current+1>=S.queue.length;
   $('seek').max=Math.floor(S.dur||0);
   $('tDur').textContent=S.dur?fmt(S.dur):'--:--';
@@ -461,7 +479,13 @@ function renderNow(){
 }
 function tick(){if(dragging)return;var p=position();$('seek').value=Math.floor(p);$('tNow').textContent=fmt(p);$('mnBar').style.width=(S.dur?p/S.dur*100:0)+'%'}
 function stopTick(){clearInterval(ticker);ticker=0}
-function togglePlay(){S.paused=!S.paused;S.advancing=false;renderNow();post({action:S.paused?'pause':'resume'})}
+// Shows the new state at once, and takes it back if the TV never got the command.
+// A state the TV pushed in the meantime is newer than this guess, so that one stays.
+function togglePlay(){
+  var s=S,was=S.paused,adv=S.advancing;
+  S.paused=!was;S.advancing=false;renderNow();
+  post({action:was?'resume':'pause'}).then(function(ok){if(!ok&&S===s){S.paused=was;S.advancing=adv;renderNow()}});
+}
 function nextVideo(){if(S.current+1<S.queue.length)post({action:'play',index:S.current+1})}
 // Like a music player: back to the start of this video first, the one before it on a second tap.
 function prevVideo(){if(S.current>0&&position()<4)post({action:'play',index:S.current-1});else seekTo(0)}
@@ -475,6 +499,7 @@ function search(q,now){
   clearTimeout(timer);
   q=q.trim();
   $('clr').hidden=!q;
+  $('hisBox').hidden=q.length>=2;   // gone the moment a search starts, not when its answer lands
   if(q.length<2){if(ctrl)ctrl.abort();searching=false;results=[];resultsFor='';renderResults();return}
   if(q===resultsFor)return;
   if(cache.has(q)){show(q,cache.get(q));return}
@@ -538,6 +563,8 @@ function useSug(key,r,fresh){
   renderSug();
   if(fresh)window.scrollTo({top:$('sug').offsetTop-76,behavior:'smooth'});
 }
+// The list on screen stays while a new one loads, so the button shows the wait.
+function sugBusy(on){var b=$('sugRefresh');b.disabled=on;b.lastChild.textContent=on?'Loading':'Refresh'}
 function loadSug(fresh){
   if(!queueOpen())return;
   var key=fresh?freshSeed():seed();
@@ -547,13 +574,21 @@ function loadSug(fresh){
   if(sugCtrl)sugCtrl.abort();
   sugCtrl=window.AbortController?new AbortController():null;
   if(!sugItems.length){$('sugEmpty').hidden=false;$('sugEmpty').textContent='Finding songs...'}
+  sugBusy(true);
   fetch('/api/related?ids='+encodeURIComponent(key),sugCtrl?{signal:sugCtrl.signal}:{})
     .then(function(r){if(!r.ok)throw 0;return r.json()})
     .then(function(r){
+      sugBusy(false);
       sugCache.set(key,r);if(sugCache.size>20)sugCache.delete(sugCache.keys().next().value);
       useSug(key,r,fresh);
     })
-    .catch(function(e){if(e&&e.name==='AbortError')return;if(!sugItems.length){$('sugEmpty').hidden=false;$('sugEmpty').textContent="Couldn't load suggestions."}});
+    // An aborted request was replaced by a newer one, which now owns the button.
+    .catch(function(e){
+      if(e&&e.name==='AbortError')return;
+      sugBusy(false);
+      if(sugItems.length)toast("Couldn't load new suggestions");
+      else{$('sugEmpty').hidden=false;$('sugEmpty').textContent="Couldn't load suggestions."}
+    });
 }
 function renderSug(){
   renderAddList($('sug'),sugItems);
@@ -640,33 +675,63 @@ window.addEventListener('scroll',miniCheck,{passive:true});
 $('playAll').addEventListener('click',function(){post({action:'play',index:0})});
 $('saveForm').addEventListener('submit',function(e){
   e.preventDefault();var name=$('nm').value.trim();if(!name){$('nm').focus();return}
-  $('nm').value='';$('nm').blur();post({action:'save',name:name}).then(function(){toast('Saved "'+name+'"')});
+  // The TV replaces a playlist saved under the same name, so ask before one is lost.
+  var old=S.playlists.filter(function(p){return p.name===name})[0],n=S.queue.length;
+  if(old&&!confirm('Replace "'+name+'", '+old.count+(old.count===1?' video':' videos')+', with '+(n===1?'this one':'these '+n)+'?'))return;
+  $('nm').value='';$('nm').blur();post({action:'save',name:name}).then(function(ok){if(ok)toast('Saved "'+name+'"')});
 });
 document.addEventListener('click',function(e){
-  var b=e.target.closest('button,li[data-play],li[data-hplay],li[data-hres]');if(!b)return;var d=b.dataset;
+  var b=e.target.closest('button,li[data-play]');if(!b)return;var d=b.dataset;
   if(d.tab){
     document.querySelectorAll('nav button').forEach(function(x){x.classList.toggle('sel',x===b)});
     ['search','queue','lists','settings'].forEach(function(t){$('v-'+t).hidden=t!==d.tab});
     window.scrollTo(0,0);miniCheck();
     if(d.tab==='queue')loadSug(false);
-    if(d.tab==='settings'){renderHistory();if(S.update&&S.update.status==='idle')post({action:'checkUpdate'})}
+    if(d.tab==='search')renderHistory();   // brings "3 min ago" up to date
+    if(d.tab==='settings'&&S.update&&S.update.status==='idle')post({action:'checkUpdate'});
     return;
   }
   if(b.id==='sugRefresh'){if(S.queue.length)loadSug(true);return}
   if(b.id==='upCheck'){post({action:'checkUpdate'});return}
-  if(b.id==='upInstall'){post({action:'installUpdate'});toast('Starting update on TV');return}
-  if(b.id==='hisClear'){if(confirm('Clear the watch history on this TV?'))post({action:'clearHistory'});return}
-  if(d.hrm!=null){post({action:'removeHistory',id:d.hrm});return}
-  if(d.hres!=null){post({action:'playHistory',id:d.hres,resume:true}).then(function(){toast('Resuming on TV')});return}
-  if(d.hplay!=null){post({action:'playHistory',id:d.hplay}).then(function(){toast('Playing on TV')});return}
-  if(d.add!=null){var v=results.concat(sugItems,S.history||[]).filter(function(x){return x.id===d.add})[0];if(!v)return;b.disabled=true;post({action:'add',video:v}).then(function(){toast('Added to queue')})}
+  if(b.id==='upInstall'){post({action:'installUpdate'}).then(function(ok){if(ok)toast('Starting update on TV')});return}
+  // History and playlists can't be put back, so removing from them asks first and says when it's done.
+  if(b.id==='hisClear'){if(confirm('Clear the watch history on this TV?'))post({action:'clearHistory'}).then(function(ok){if(ok)toast('History cleared')});return}
+  if(d.hrm!=null){
+    var h=(S.history||[]).filter(function(x){return x.id===d.hrm})[0];
+    if(confirm('Remove '+(h&&h.title?'"'+h.title+'"':'this video')+' from history?'))post({action:'removeHistory',id:d.hrm}).then(function(ok){if(ok)toast('Removed from history')});
+    return;
+  }
+  if(d.hres!=null){post({action:'playHistory',id:d.hres,resume:true}).then(function(ok){if(ok)toast('Resuming on TV')});return}
+  if(d.hplay!=null){post({action:'playHistory',id:d.hplay}).then(function(ok){if(ok)toast('Playing on TV')});return}
+  if(d.have!=null){toast('Already in queue');return}
+  if(d.add!=null){
+    var v=results.concat(sugItems,S.history||[]).filter(function(x){return x.id===d.add})[0];if(!v||adding[v.id])return;
+    // Show it as added right away. The TV's answer only matters when it fails.
+    var row=hold=b.closest('li');adding[v.id]=1;renderResults();renderSug();renderHistory();
+    var sent=post({action:'add',video:v}).then(function(ok){
+      delete adding[v.id];if(hold===row)hold=null;
+      if(!ok){renderResults();renderSug();renderHistory()}
+      return ok;
+    });
+    // The TV only queues a video, so with nothing playing the message offers to play it.
+    // Play waits for the add to land, so the TV never gets them the wrong way round.
+    if(S.current<0)toast('Added to queue','Play',function(){
+      sent.then(function(ok){var i=S.queue.map(function(x){return x.id}).lastIndexOf(v.id);if(ok&&i>=0)post({action:'play',index:i})});
+    });
+    else toast('Added to queue');
+  }
   else if(d.rm!=null){
     // Undo puts the video back in its place, and back as the playing one if it was.
     var i=+d.rm,gone=S.queue[i],was=i===S.current;if(!gone)return;
-    post({action:'remove',index:i}).then(function(){toast('Removed "'+gone.title+'"','Undo',function(){post({action:'add',video:gone,index:i,current:was})})});
+    post({action:'remove',index:i}).then(function(ok){if(ok)toast('Removed "'+gone.title+'"','Undo',function(){post({action:'add',video:gone,index:i,current:was})})});
   }
-  else if(d.pl!=null)post({action:'playPlaylist',name:S.playlists[+d.pl].name}).then(function(){toast('Playing on TV')});
-  else if(d.del!=null){var p=S.playlists[+d.del];if(confirm('Delete playlist "'+p.name+'"?'))post({action:'deletePlaylist',name:p.name})}
+  else if(d.pl!=null){
+    // The TV swaps the whole queue for the playlist, so ask before a queue is lost.
+    var pl=S.playlists[+d.pl],n=S.queue.length;
+    if(n&&!confirm('Replace the '+n+(n===1?' video':' videos')+' in the queue with "'+pl.name+'"?'))return;
+    post({action:'playPlaylist',name:pl.name}).then(function(ok){if(ok)toast('Playing "'+pl.name+'"')});
+  }
+  else if(d.del!=null){var p=S.playlists[+d.del];if(confirm('Delete playlist "'+p.name+'"?'))post({action:'deletePlaylist',name:p.name}).then(function(ok){if(ok)toast('Deleted "'+p.name+'"')})}
   else if(d.play!=null&&+d.play!==S.current)post({action:'play',index:+d.play});
 });
 document.addEventListener('visibilitychange',renderNow);

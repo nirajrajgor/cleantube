@@ -137,7 +137,7 @@ nav .pip{position:absolute;top:6px;left:calc(50% + 8px);width:10px;height:10px;b
 .hint{font-size:13px;color:var(--muted);margin:10px 0 0}
 .hint.err{color:var(--pri)}
 #hisClear{margin-top:12px}
-#his li{cursor:pointer;flex-wrap:wrap;row-gap:8px}
+#his li{flex-wrap:wrap;row-gap:8px}
 .hbar{flex:0 0 100%;min-width:0;display:flex;gap:6px}
 .hbar .btn{flex:1 1 auto;justify-content:center;min-width:0;overflow:hidden;padding:8px 4px;font-weight:600}
 .hbar .go{color:var(--pri)}
@@ -395,8 +395,6 @@ function renderHistory(){
     row.querySelector('span').textContent=(v.channel?v.channel+' \u00b7 ':'')+when;
     var pg=row.querySelector('.pg');
     pg.hidden=!(at&&len);pg.style.backgroundSize=(len?Math.min(100,at/len*100):0)+'% 100%';
-    delete row.dataset.hplay;delete row.dataset.hres;
-    row.dataset[at?'hres':'hplay']=v.id;
     row.querySelector('.act').innerHTML=
       '<button class="tb" data-hrm="'+v.id+'" aria-label="Remove from history">'+icon('x')+'</button>';
     var bar=row.querySelector('.hbar');
@@ -667,7 +665,7 @@ $('saveForm').addEventListener('submit',function(e){
   $('nm').value='';$('nm').blur();post({action:'save',name:name}).then(function(ok){if(ok)toast('Saved "'+name+'"')});
 });
 document.addEventListener('click',function(e){
-  var b=e.target.closest('button,li[data-play],li[data-hplay],li[data-hres]');if(!b)return;var d=b.dataset;
+  var b=e.target.closest('button,li[data-play]');if(!b)return;var d=b.dataset;
   if(d.tab){
     document.querySelectorAll('nav button').forEach(function(x){x.classList.toggle('sel',x===b)});
     ['search','queue','lists','settings'].forEach(function(t){$('v-'+t).hidden=t!==d.tab});

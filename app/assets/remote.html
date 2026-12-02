@@ -538,6 +538,8 @@ function useSug(key,r,fresh){
   renderSug();
   if(fresh)window.scrollTo({top:$('sug').offsetTop-76,behavior:'smooth'});
 }
+// The list on screen stays while a new one loads, so the button shows the wait.
+function sugBusy(on){var b=$('sugRefresh');b.disabled=on;b.lastChild.textContent=on?'Loading':'Refresh'}
 function loadSug(fresh){
   if(!queueOpen())return;
   var key=fresh?freshSeed():seed();
@@ -547,13 +549,21 @@ function loadSug(fresh){
   if(sugCtrl)sugCtrl.abort();
   sugCtrl=window.AbortController?new AbortController():null;
   if(!sugItems.length){$('sugEmpty').hidden=false;$('sugEmpty').textContent='Finding songs...'}
+  sugBusy(true);
   fetch('/api/related?ids='+encodeURIComponent(key),sugCtrl?{signal:sugCtrl.signal}:{})
     .then(function(r){if(!r.ok)throw 0;return r.json()})
     .then(function(r){
+      sugBusy(false);
       sugCache.set(key,r);if(sugCache.size>20)sugCache.delete(sugCache.keys().next().value);
       useSug(key,r,fresh);
     })
-    .catch(function(e){if(e&&e.name==='AbortError')return;if(!sugItems.length){$('sugEmpty').hidden=false;$('sugEmpty').textContent="Couldn't load suggestions."}});
+    // An aborted request was replaced by a newer one, which now owns the button.
+    .catch(function(e){
+      if(e&&e.name==='AbortError')return;
+      sugBusy(false);
+      if(sugItems.length)toast("Couldn't load new suggestions");
+      else{$('sugEmpty').hidden=false;$('sugEmpty').textContent="Couldn't load suggestions."}
+    });
 }
 function renderSug(){
   renderAddList($('sug'),sugItems);

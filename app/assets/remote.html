@@ -461,7 +461,9 @@ function renderNow(){
   [$('npImg'),$('mnImg')].forEach(function(img){if(img.dataset.id!==cur.id){img.dataset.id=cur.id;img.src=thumb(cur.id)}});
   $('npT').textContent=$('mnT').textContent=cur.title;
   $('npState').textContent=S.paused?'Paused on TV':'Playing on TV';
-  [$('pp'),$('mPp')].forEach(function(pp){pp.innerHTML=icon(S.paused?'play':'pause');pp.setAttribute('aria-label',S.paused?'Play':'Pause')});
+  // Swap the icon in place. Replacing it detaches the element that was tapped, and the
+  // mini player then takes the tap for one on its title and scrolls to the top.
+  [$('pp'),$('mPp')].forEach(function(pp){pp.querySelector('use').setAttribute('href','#i-'+(S.paused?'play':'pause'));pp.setAttribute('aria-label',S.paused?'Play':'Pause')});
   $('next').disabled=$('mNext').disabled=S.current+1>=S.queue.length;
   $('seek').max=Math.floor(S.dur||0);
   $('tDur').textContent=S.dur?fmt(S.dur):'--:--';

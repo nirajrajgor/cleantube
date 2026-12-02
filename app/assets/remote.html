@@ -280,6 +280,7 @@ function setVideo(row,v){
 }
 
 // ---------- Talking to the TV ----------
+// Resolves to true when the TV took the command, false when it couldn't be reached.
 function post(body){
   return fetch('/api/cmd',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})
     .then(function(r){if(!r.ok)throw 0;return r.json()}).then(apply)
@@ -660,7 +661,7 @@ window.addEventListener('scroll',miniCheck,{passive:true});
 $('playAll').addEventListener('click',function(){post({action:'play',index:0})});
 $('saveForm').addEventListener('submit',function(e){
   e.preventDefault();var name=$('nm').value.trim();if(!name){$('nm').focus();return}
-  $('nm').value='';$('nm').blur();post({action:'save',name:name}).then(function(){toast('Saved "'+name+'"')});
+  $('nm').value='';$('nm').blur();post({action:'save',name:name}).then(function(ok){if(ok)toast('Saved "'+name+'"')});
 });
 document.addEventListener('click',function(e){
   var b=e.target.closest('button,li[data-play],li[data-hplay],li[data-hres]');if(!b)return;var d=b.dataset;
@@ -677,8 +678,8 @@ document.addEventListener('click',function(e){
   if(b.id==='upInstall'){post({action:'installUpdate'});toast('Starting update on TV');return}
   if(b.id==='hisClear'){if(confirm('Clear the watch history on this TV?'))post({action:'clearHistory'});return}
   if(d.hrm!=null){post({action:'removeHistory',id:d.hrm});return}
-  if(d.hres!=null){post({action:'playHistory',id:d.hres,resume:true}).then(function(){toast('Resuming on TV')});return}
-  if(d.hplay!=null){post({action:'playHistory',id:d.hplay}).then(function(){toast('Playing on TV')});return}
+  if(d.hres!=null){post({action:'playHistory',id:d.hres,resume:true}).then(function(ok){if(ok)toast('Resuming on TV')});return}
+  if(d.hplay!=null){post({action:'playHistory',id:d.hplay}).then(function(ok){if(ok)toast('Playing on TV')});return}
   if(d.have!=null){toast('Already in queue');return}
   if(d.add!=null){
     var v=results.concat(sugItems,S.history||[]).filter(function(x){return x.id===d.add})[0];if(!v||adding[v.id])return;
@@ -692,9 +693,9 @@ document.addEventListener('click',function(e){
   else if(d.rm!=null){
     // Undo puts the video back in its place, and back as the playing one if it was.
     var i=+d.rm,gone=S.queue[i],was=i===S.current;if(!gone)return;
-    post({action:'remove',index:i}).then(function(){toast('Removed "'+gone.title+'"','Undo',function(){post({action:'add',video:gone,index:i,current:was})})});
+    post({action:'remove',index:i}).then(function(ok){if(ok)toast('Removed "'+gone.title+'"','Undo',function(){post({action:'add',video:gone,index:i,current:was})})});
   }
-  else if(d.pl!=null)post({action:'playPlaylist',name:S.playlists[+d.pl].name}).then(function(){toast('Playing on TV')});
+  else if(d.pl!=null)post({action:'playPlaylist',name:S.playlists[+d.pl].name}).then(function(ok){if(ok)toast('Playing on TV')});
   else if(d.del!=null){var p=S.playlists[+d.del];if(confirm('Delete playlist "'+p.name+'"?'))post({action:'deletePlaylist',name:p.name})}
   else if(d.play!=null&&+d.play!==S.current)post({action:'play',index:+d.play});
 });

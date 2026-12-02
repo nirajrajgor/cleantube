@@ -705,11 +705,18 @@ document.addEventListener('click',function(e){
   if(d.add!=null){
     var v=results.concat(sugItems,S.history||[]).filter(function(x){return x.id===d.add})[0];if(!v||adding[v.id])return;
     // Show it as added right away. The TV's answer only matters when it fails.
-    var row=hold=b.closest('li');b.disabled=true;adding[v.id]=1;renderResults();renderSug();toast('Added to queue');
-    post({action:'add',video:v}).then(function(ok){
+    var row=hold=b.closest('li');b.disabled=true;adding[v.id]=1;renderResults();renderSug();
+    var sent=post({action:'add',video:v}).then(function(ok){
       delete adding[v.id];if(hold===row)hold=null;
-      if(!ok){b.disabled=false;renderResults();renderSug();toast("Couldn't reach the TV")}
+      if(!ok){b.disabled=false;renderResults();renderSug()}
+      return ok;
     });
+    // The TV only queues a video, so with nothing playing the message offers to play it.
+    // Play waits for the add to land, so the TV never gets them the wrong way round.
+    if(S.current<0)toast('Added to queue','Play',function(){
+      sent.then(function(ok){var i=S.queue.map(function(x){return x.id}).lastIndexOf(v.id);if(ok&&i>=0)post({action:'play',index:i})});
+    });
+    else toast('Added to queue');
   }
   else if(d.rm!=null){
     // Undo puts the video back in its place, and back as the playing one if it was.

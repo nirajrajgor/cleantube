@@ -9,5 +9,7 @@ build/
 *.idsig
 
 # Local only
+AGENTS.md
+CLAUDE.md
 archive/
 .DS_Store

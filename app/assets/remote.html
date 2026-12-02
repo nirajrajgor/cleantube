@@ -191,7 +191,13 @@ nav .pip{position:absolute;top:6px;left:calc(50% + 8px);width:10px;height:10px;b
   <section id="v-search">
     <div class="sbox"><svg><use href="#i-search"/></svg><input id="q" type="search" placeholder="Search YouTube" aria-label="Search YouTube" enterkeyhint="search" autocomplete="off"><button class="clr" id="clr" aria-label="Clear" hidden><svg><use href="#i-x"/></svg></button></div>
     <ul id="res"></ul>
-    <div class="empty" id="resEmpty">Type to search. Results show as you type.</div>
+    <div class="empty" id="resEmpty" hidden></div>
+    <div id="hisBox">
+      <div class="sec"><div><b>Recently watched</b><small>The last 200 videos on this TV</small></div></div>
+      <ul id="his"></ul>
+      <div class="empty" id="hisEmpty">Videos you watch on the TV show up here.</div>
+      <button class="btn wide" id="hisClear" type="button">Clear history</button>
+    </div>
   </section>
 
   <section id="v-queue" hidden>
@@ -218,10 +224,6 @@ nav .pip{position:absolute;top:6px;left:calc(50% + 8px);width:10px;height:10px;b
       <button class="btn wide" id="upCheck" type="button">Check for updates</button>
       <p class="hint" id="upHint" hidden></p>
     </div>
-    <div class="sec"><div><b>Recently watched</b><small>The last 200 videos on this TV</small></div></div>
-    <ul id="his"></ul>
-    <div class="empty" id="hisEmpty">Videos you watch on the TV show up here.</div>
-    <button class="btn wide" id="hisClear" type="button">Clear history</button>
   </section>
 </div>
 
@@ -335,9 +337,12 @@ function renderAddList(ul,items){
     return sg;
   });
 }
+// An empty search box shows what was watched lately, the other way to find something to play.
 function renderResults(){
+  var idle=$('q').value.trim().length<2;
   renderAddList($('res'),results);
-  $('resEmpty').hidden=results.length>0||searching;
+  $('hisBox').hidden=!idle;
+  $('resEmpty').hidden=idle||results.length>0||searching;
 }
 
 function renderQueue(){
@@ -376,9 +381,10 @@ function renderLists(){
   $('plsEmpty').hidden=S.playlists.length>0;
 }
 
-// Recently watched. A video left partway has a saved place: tapping its row or
-// Resume starts it there, Start over starts it from 0. Both play right after the
-// current video. Queue adds it to the end of the queue, x takes it out of the history.
+// Recently watched, on the Search tab while the search box is empty. A video left
+// partway has a saved place: Resume starts it there, Start over starts it from 0.
+// Both play right after the current video, so only the buttons play, never a touch
+// on the row itself. Queue adds it to the end of the queue, x takes it out of the history.
 function ago(t){
   var m=Math.floor((Date.now()-t)/60000),h=Math.floor(m/60),d=Math.floor(h/24);
   if(m<1)return 'Just now';if(m<60)return m+' min ago';if(h<24)return h+'h ago';
@@ -491,6 +497,7 @@ function search(q,now){
   clearTimeout(timer);
   q=q.trim();
   $('clr').hidden=!q;
+  $('hisBox').hidden=q.length>=2;   // gone the moment a search starts, not when its answer lands
   if(q.length<2){if(ctrl)ctrl.abort();searching=false;results=[];resultsFor='';renderResults();return}
   if(q===resultsFor)return;
   if(cache.has(q)){show(q,cache.get(q));return}
@@ -678,7 +685,8 @@ document.addEventListener('click',function(e){
     ['search','queue','lists','settings'].forEach(function(t){$('v-'+t).hidden=t!==d.tab});
     window.scrollTo(0,0);miniCheck();
     if(d.tab==='queue')loadSug(false);
-    if(d.tab==='settings'){renderHistory();if(S.update&&S.update.status==='idle')post({action:'checkUpdate'})}
+    if(d.tab==='search')renderHistory();   // brings "3 min ago" up to date
+    if(d.tab==='settings'&&S.update&&S.update.status==='idle')post({action:'checkUpdate'});
     return;
   }
   if(b.id==='sugRefresh'){if(S.queue.length)loadSug(true);return}

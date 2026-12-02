@@ -281,10 +281,11 @@ function setVideo(row,v){
 
 // ---------- Talking to the TV ----------
 // Resolves to true when the TV took the command, false when it couldn't be reached.
+// A failure always says so in a toast: the banner at the top can be scrolled out of view.
 function post(body){
   return fetch('/api/cmd',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})
     .then(function(r){if(!r.ok)throw 0;return r.json()}).then(apply)
-    .then(function(){return true},function(){online(false);return false});
+    .then(function(){return true},function(){online(false);toast("Couldn't reach the TV");return false});
 }
 // One open connection; the TV pushes the state when something changes.
 function listen(){
@@ -470,7 +471,11 @@ function renderNow(){
 }
 function tick(){if(dragging)return;var p=position();$('seek').value=Math.floor(p);$('tNow').textContent=fmt(p);$('mnBar').style.width=(S.dur?p/S.dur*100:0)+'%'}
 function stopTick(){clearInterval(ticker);ticker=0}
-function togglePlay(){S.paused=!S.paused;S.advancing=false;renderNow();post({action:S.paused?'pause':'resume'})}
+// Shows the new state at once, and takes it back if the TV never got the command.
+function togglePlay(){
+  S.paused=!S.paused;S.advancing=false;renderNow();
+  post({action:S.paused?'pause':'resume'}).then(function(ok){if(!ok){S.paused=!S.paused;renderNow()}});
+}
 function nextVideo(){if(S.current+1<S.queue.length)post({action:'play',index:S.current+1})}
 // Like a music player: back to the start of this video first, the one before it on a second tap.
 function prevVideo(){if(S.current>0&&position()<4)post({action:'play',index:S.current-1});else seekTo(0)}

@@ -368,7 +368,7 @@ function renderLists(){
   var ul=$('pls');ul.textContent='';
   S.playlists.forEach(function(p,k){
     var li=document.createElement('li');
-    li.innerHTML='<div class="meta"><b></b><span></span></div><div class="act"><button class="btn pri" data-pl="'+k+'">'+icon('play')+'Play</button><button class="ib" data-del="'+k+'" aria-label="Delete playlist">'+icon('x')+'</button></div>';
+    li.innerHTML='<div class="meta"><b></b><span></span></div><div class="act"><button class="btn pri" data-pl="'+k+'">'+icon('play')+'Play</button><button class="tb" data-del="'+k+'" aria-label="Delete playlist">'+icon('x')+'</button></div>';
     li.querySelector('b').textContent=p.name;
     li.querySelector('span').textContent=p.count+(p.count===1?' video':' videos');
     ul.appendChild(li);
@@ -684,8 +684,13 @@ document.addEventListener('click',function(e){
   if(b.id==='sugRefresh'){if(S.queue.length)loadSug(true);return}
   if(b.id==='upCheck'){post({action:'checkUpdate'});return}
   if(b.id==='upInstall'){post({action:'installUpdate'});toast('Starting update on TV');return}
-  if(b.id==='hisClear'){if(confirm('Clear the watch history on this TV?'))post({action:'clearHistory'});return}
-  if(d.hrm!=null){post({action:'removeHistory',id:d.hrm});return}
+  // History and playlists can't be put back, so removing from them asks first and says when it's done.
+  if(b.id==='hisClear'){if(confirm('Clear the watch history on this TV?'))post({action:'clearHistory'}).then(function(ok){if(ok)toast('History cleared')});return}
+  if(d.hrm!=null){
+    var h=(S.history||[]).filter(function(x){return x.id===d.hrm})[0];
+    if(confirm('Remove '+(h&&h.title?'"'+h.title+'"':'this video')+' from history?'))post({action:'removeHistory',id:d.hrm}).then(function(ok){if(ok)toast('Removed from history')});
+    return;
+  }
   if(d.hres!=null){post({action:'playHistory',id:d.hres,resume:true}).then(function(ok){if(ok)toast('Resuming on TV')});return}
   if(d.hplay!=null){post({action:'playHistory',id:d.hplay}).then(function(ok){if(ok)toast('Playing on TV')});return}
   if(d.have!=null){toast('Already in queue');return}
@@ -709,7 +714,7 @@ document.addEventListener('click',function(e){
     if(n&&!confirm('Replace the '+n+(n===1?' video':' videos')+' in the queue with "'+pl.name+'"?'))return;
     post({action:'playPlaylist',name:pl.name}).then(function(ok){if(ok)toast('Playing "'+pl.name+'"')});
   }
-  else if(d.del!=null){var p=S.playlists[+d.del];if(confirm('Delete playlist "'+p.name+'"?'))post({action:'deletePlaylist',name:p.name})}
+  else if(d.del!=null){var p=S.playlists[+d.del];if(confirm('Delete playlist "'+p.name+'"?'))post({action:'deletePlaylist',name:p.name}).then(function(ok){if(ok)toast('Deleted "'+p.name+'"')})}
   else if(d.play!=null&&+d.play!==S.current)post({action:'play',index:+d.play});
 });
 document.addEventListener('visibilitychange',renderNow);

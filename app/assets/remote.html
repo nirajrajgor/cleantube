@@ -480,9 +480,11 @@ function renderNow(){
 function tick(){if(dragging)return;var p=position();$('seek').value=Math.floor(p);$('tNow').textContent=fmt(p);$('mnBar').style.width=(S.dur?p/S.dur*100:0)+'%'}
 function stopTick(){clearInterval(ticker);ticker=0}
 // Shows the new state at once, and takes it back if the TV never got the command.
+// A state the TV pushed in the meantime is newer than this guess, so that one stays.
 function togglePlay(){
-  S.paused=!S.paused;S.advancing=false;renderNow();
-  post({action:S.paused?'pause':'resume'}).then(function(ok){if(!ok){S.paused=!S.paused;renderNow()}});
+  var s=S,was=S.paused,adv=S.advancing;
+  S.paused=!was;S.advancing=false;renderNow();
+  post({action:was?'resume':'pause'}).then(function(ok){if(!ok&&S===s){S.paused=was;S.advancing=adv;renderNow()}});
 }
 function nextVideo(){if(S.current+1<S.queue.length)post({action:'play',index:S.current+1})}
 // Like a music player: back to the start of this video first, the one before it on a second tap.

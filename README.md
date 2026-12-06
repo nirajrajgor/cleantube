@@ -1,6 +1,8 @@
 # CleanTube
 
-An ad-free YouTube app for Android TV, Google TV and Fire TV.
+An ad-free YouTube app for Android TV, Google TV, Fire TV and Firestick.
+
+<img src="docs/tv-home.webp" width="700" alt="A TV running CleanTube, showing YouTube's Home feed with no ads">
 
 ## Why CleanTube
 
@@ -34,8 +36,8 @@ No app or login needed. Anyone on your Wi-Fi can use it. Playlists and watch his
 | Device | Works |
 |---|---|
 | Android TV and Google TV, Android 7 or newer | Yes |
-| Fire TV on Fire OS: Fire TV Stick 4K, 4K Max, Fire TV Cube, Fire TV smart TVs | Yes |
-| Fire TV on Vega OS: Fire TV Stick 4K Select, Fire TV Stick HD 2026 | No, it can't install apps from outside the Amazon Appstore |
+| Fire TV and Firestick on Fire OS: Fire TV Stick 4K, 4K Max, Fire TV Cube, Fire TV smart TVs | Yes |
+| Fire TV on Vega OS: Fire TV Stick 4K Select, Fire TV Stick HD 2026 | No, Vega OS can't run Android apps |
 
 ## Install
 
@@ -54,7 +56,7 @@ Every method needs this.
 
 Then pick one way to install.
 
-### Install manually
+### Sideload with Downloader
 
 1. Install the **Downloader** app. It's on the Amazon Appstore and Google Play.
 2. Allow Downloader to install apps:
@@ -62,7 +64,7 @@ Then pick one way to install.
    - **Android TV and Google TV.** Settings > Apps > Security & restrictions > Unknown sources, then turn on Downloader.
 3. Open Downloader, type the download link above and press Install.
 
-### Install from an Android phone
+### Send the APK from an Android phone
 
 1. Install the **Send Files to TV** app on the phone and on the TV.
 2. Download the APK on the phone, then send it to the TV with the app.
@@ -71,7 +73,7 @@ Then pick one way to install.
 
 On Fire TV, the **Easy Fire Tools** phone app can send and install the APK in one step. It needs ADB debugging turned on, as in step 1 of the next section.
 
-### Install with an AI agent
+### Install over ADB with an AI agent
 
 An AI coding agent such as Claude Code or Codex can do the install from your computer. The computer and TV must be on the same Wi-Fi.
 
@@ -98,9 +100,16 @@ The first time, Android asks once to allow installs from CleanTube. Turn it on, 
 
 Version 1.0 can't update itself. Install the newest version over it. Your settings are kept.
 
+## FAQ
+
+- **Does it work on Firestick?** Yes, on Fire OS models. Vega OS models can't run Android apps.
+- **Does it need root?** No. It installs like any sideloaded APK.
+- **Do I need to sign in?** No. Signing in is optional and carries some account risk.
+- **Is it safe?** It is open source, uses three permissions and has no tracking.
+
 ## Known limitations
 
-- **Limited testing.** Tested on Google TV so far. [Open an issue](https://github.com/nirajrajgor/cleantube/issues) if your TV behaves differently.
+- **Limited testing.** Tested on a Hisense Google TV and one Fire TV 4-Series. [Open an issue](https://github.com/nirajrajgor/cleantube/issues) if your TV behaves differently.
 - **24fps judder.** Most films are 24fps. If the TV has no 24Hz mode, slow camera pans can look slightly jerky. The TV's motion smoothing setting can hide this.
 - **No HDR.** HDR videos play in SDR, because HDR streams stutter in the web view.
 - **Lower quality on weak TVs.** Auto quality skips 4K at 60fps and 1440p at 60fps, because many TVs drop frames on them. You can still pick them manually.

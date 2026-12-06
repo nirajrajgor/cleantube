@@ -51,6 +51,30 @@ def icon():
     img.save(out, optimize=True)
 
 
+def social():
+    """The card GitHub shows when the repo link is shared. Upload it in the repo's settings."""
+    W, H = 1280, 640
+    img = Image.new("RGB", (W, H), BG)
+    d = ImageDraw.Draw(img)
+    name = ImageFont.truetype(FONT, 124)
+    line = ImageFont.truetype(FONT, 50)
+    small = ImageFont.truetype(FONT, 30)
+    mark_size, gap = 200, 44
+    w_clean = d.textlength("Clean", font=name)
+    w_tube = d.textlength("Tube", font=name)
+    x0 = (W - (mark_size + gap + w_clean + w_tube)) / 2
+    y = 232
+    mark(d, x0 + mark_size / 2, y - 12, mark_size)
+    tx = x0 + mark_size + gap
+    d.text((tx, y), "Clean", font=name, fill=(255, 255, 255), anchor="lm")
+    d.text((tx + w_clean, y), "Tube", font=name, fill=ACCENT, anchor="lm")
+    d.text((W / 2, 414), "Ad-free YouTube for your TV", font=line, fill=(255, 255, 255), anchor="mm")
+    d.text((W / 2, 492), "Android TV, Google TV, Fire TV and Firestick", font=small,
+           fill=(150, 160, 172), anchor="mm")
+    img.save(os.path.join(ROOT, "docs/social-preview.png"), optimize=True)
+
+
 if __name__ == "__main__":
     banner()
     icon()
+    social()

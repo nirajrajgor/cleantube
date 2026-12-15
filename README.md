@@ -22,7 +22,7 @@ An ad-free YouTube app for Android TV, Google TV, Fire TV and Firestick.
 
 Open the address shown in the TV's corner, such as `192.168.1.20:8080`, in your phone's browser. The phone and TV must be on the same Wi-Fi.
 
-<img src="docs/phone-remote.png" width="300" alt="Phone remote showing a queue of five videos, one playing on the TV">
+<img src="docs/phone-remote.png" width="300" alt="Phone remote Home tab with player controls and recently watched videos">
 
 - Search YouTube and queue videos. The TV plays them in order.
 - Reorder, pause, seek, and save the queue as a playlist.

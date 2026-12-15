@@ -50,7 +50,7 @@ final class PhoneRemote {
     private static final int FIRST_PORT = 8080;
     // Commands that change the queue or playlists, so they are written to storage.
     private static final Set<String> SAVED = new HashSet<>(java.util.Arrays.asList(
-            "add", "remove", "move", "save", "playPlaylist", "deletePlaylist",
+            "add", "remove", "move", "save", "clearQueue", "playPlaylist", "deletePlaylist",
             "playHistory", "removeHistory", "clearHistory"));
     // Videos opened on the TV, newest first. Older ones drop off.
     private static final int HISTORY_SIZE = 200;
@@ -300,14 +300,8 @@ final class PhoneRemote {
 
     synchronized String state() {
         try {
-            JSONArray lists = new JSONArray();
-            for (int i = 0; i < playlists.length(); i++) {
-                JSONObject p = playlists.getJSONObject(i);
-                lists.put(new JSONObject().put("name", p.getString("name"))
-                        .put("count", p.getJSONArray("items").length()));
-            }
             return new JSONObject().put("queue", queue).put("current", current)
-                    .put("paused", paused).put("playlists", lists).put("history", history)
+                    .put("paused", paused).put("playlists", playlists).put("history", history)
                     .put("pos", position()).put("dur", dur).put("advancing", advancing && current >= 0)
                     .put("rate", rate)
                     .put("update", updater.state()).toString();
@@ -382,11 +376,37 @@ final class PhoneRemote {
                         .put("items", new JSONArray(queue.toString())));
                 break;
             }
+            case "clearQueue": {
+                // Offered after a save, so it takes out only what that playlist holds. Another
+                // phone may have queued more since. The video on the TV stays too, so the
+                // phone keeps its controls.
+                int saved = findPlaylist(c.optString("name"));
+                if (saved < 0) break;
+                JSONArray items = playlists.getJSONObject(saved).getJSONArray("items");
+                JSONArray rest = new JSONArray();
+                int now = -1;
+                for (int i = 0; i < queue.length(); i++) {
+                    JSONObject v = queue.getJSONObject(i);
+                    if (i == current) now = rest.length();
+                    if (i == current || findVideo(items, v.optString("id")) == null) rest.put(v);
+                }
+                queue = rest;
+                current = now;
+                break;
+            }
             case "playPlaylist": {
                 int i = findPlaylist(c.optString("name"));
                 if (i < 0) break;
-                queue = new JSONArray(playlists.getJSONObject(i).getJSONArray("items").toString());
-                playAt(0);
+                JSONArray items = new JSONArray(playlists.getJSONObject(i).getJSONArray("items").toString());
+                // "id" is the song that was tapped. The playlist may have been saved again
+                // since the phone showed it, so the song can sit elsewhere or be gone.
+                int at = c.optInt("index", 0);
+                String id = c.optString("id");
+                JSONObject v = items.optJSONObject(at);
+                if (v == null || (!id.isEmpty() && !id.equals(v.optString("id")))) at = indexOf(items, id);
+                if (at < 0) break;
+                queue = items;
+                playAt(at);
                 break;
             }
             case "checkUpdate":
@@ -412,7 +432,7 @@ final class PhoneRemote {
                     from = id.equals(watching) && played && dur > 0 && p >= 10 ? (int) p : v.optInt("pos");
                 }
                 int at = current >= 0 ? current + 1 : queue.length();
-                int have = indexInQueue(id);
+                int have = indexOf(queue, id);
                 if (id.equals(currentId())) {
                     at = current;
                 } else if (current < 0 && have >= 0) {
@@ -490,9 +510,9 @@ final class PhoneRemote {
         return inQueue(current) ? queue.optJSONObject(current).optString("id") : "";
     }
 
-    private int indexInQueue(String id) {
-        for (int i = 0; i < queue.length(); i++) {
-            JSONObject v = queue.optJSONObject(i);
+    private static int indexOf(JSONArray list, String id) {
+        for (int i = 0; i < list.length(); i++) {
+            JSONObject v = list.optJSONObject(i);
             if (v != null && v.optString("id").equals(id)) return i;
         }
         return -1;

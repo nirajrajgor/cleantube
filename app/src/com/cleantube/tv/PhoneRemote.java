@@ -300,14 +300,8 @@ final class PhoneRemote {
 
     synchronized String state() {
         try {
-            JSONArray lists = new JSONArray();
-            for (int i = 0; i < playlists.length(); i++) {
-                JSONObject p = playlists.getJSONObject(i);
-                lists.put(new JSONObject().put("name", p.getString("name"))
-                        .put("count", p.getJSONArray("items").length()));
-            }
             return new JSONObject().put("queue", queue).put("current", current)
-                    .put("paused", paused).put("playlists", lists).put("history", history)
+                    .put("paused", paused).put("playlists", playlists).put("history", history)
                     .put("pos", position()).put("dur", dur).put("advancing", advancing && current >= 0)
                     .put("rate", rate)
                     .put("update", updater.state()).toString();
@@ -386,7 +380,8 @@ final class PhoneRemote {
                 int i = findPlaylist(c.optString("name"));
                 if (i < 0) break;
                 queue = new JSONArray(playlists.getJSONObject(i).getJSONArray("items").toString());
-                playAt(0);
+                int at = c.optInt("index", 0);
+                playAt(inQueue(at) ? at : 0);
                 break;
             }
             case "checkUpdate":

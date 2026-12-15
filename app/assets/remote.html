@@ -137,6 +137,13 @@ nav .pip{position:absolute;top:6px;left:calc(50% + 8px);width:10px;height:10px;b
 .hint{font-size:13px;color:var(--muted);margin:10px 0 0}
 .hint.err{color:var(--pri)}
 #hisClear{margin-top:12px}
+#pls>li{flex-wrap:wrap}
+.open{flex:1;min-width:0;min-height:54px;display:flex;align-items:center;gap:8px;border:0;background:none;padding:0;text-align:left}
+.open svg{color:var(--muted);transition:transform .15s}
+.open[aria-expanded=true] svg{transform:rotate(90deg)}
+.songs{flex:0 0 100%;min-width:0;gap:0;margin:0}
+.songs li{border:0;border-top:1px solid var(--line);border-radius:0;padding:8px 0;min-height:0;cursor:pointer}
+.songs li:last-child{padding-bottom:0}
 #his li{flex-wrap:wrap;row-gap:8px}
 .hbar{flex:0 0 100%;min-width:0;display:flex;gap:6px}
 .hbar .btn{flex:1 1 auto;justify-content:center;min-width:0;overflow:hidden;padding:8px 4px;font-weight:600}
@@ -162,6 +169,7 @@ nav .pip{position:absolute;top:6px;left:calc(50% + 8px);width:10px;height:10px;b
   <symbol id="i-tv" viewBox="0 0 24 24"><path d="M3 5h18a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1h-7v1.5h3v1.5H7v-1.5h3V18H3a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1Zm1 2v9h16V7H4Z"/></symbol>
   <symbol id="i-prev" viewBox="0 0 24 24"><path d="M6 5h2v14H6V5Zm3.5 7L19 5v14l-9.5-7Z"/></symbol>
   <symbol id="i-next" viewBox="0 0 24 24"><path d="M16 5h2v14h-2V5ZM5 5l9.5 7L5 19V5Z"/></symbol>
+  <symbol id="i-chev" viewBox="0 0 24 24"><path d="m9 5 7 7-7 7-1.4-1.4L13.2 12 7.6 6.4 9 5Z"/></symbol>
   <symbol id="i-grip" viewBox="0 0 24 24"><path d="M4 8h16v2H4V8Zm0 6h16v2H4v-2Z"/></symbol>
 </svg>
 
@@ -369,19 +377,38 @@ function renderQueue(){
   pa.disabled=!n;$('saveBtn').disabled=!n;
 }
 
+// Playlists whose songs are showing, by name.
+var opened=new Set();
 function renderLists(){
   var ul=$('pls');ul.textContent='';
   S.playlists.forEach(function(p,k){
-    var li=document.createElement('li');
-    li.innerHTML='<div class="meta"><b></b><span></span></div><div class="act"><button class="btn pri" data-pl="'+k+'">'+icon('play')+'Play</button><button class="tb" data-del="'+k+'" aria-label="Delete playlist">'+icon('x')+'</button></div>';
+    var li=document.createElement('li'),n=p.items.length;
+    li.innerHTML='<button class="open" data-open="'+k+'">'+icon('chev')+'<div class="meta"><b></b><span></span></div></button><div class="act"><button class="btn pri" data-pl="'+k+'">'+icon('play')+'Play</button><button class="tb" data-del="'+k+'" aria-label="Delete playlist">'+icon('x')+'</button></div>';
     li.querySelector('b').textContent=p.name;
-    li.querySelector('span').textContent=p.count+(p.count===1?' video':' videos');
+    li.querySelector('span').textContent=n+(n===1?' video':' videos');
     ul.appendChild(li);
+    showSongs(k);
   });
   $('plsEmpty').hidden=S.playlists.length>0;
 }
+// Puts the songs under an opened playlist, or takes them away.
+function showSongs(k){
+  var li=$('pls').children[k],p=S.playlists[k],on=opened.has(p.name),ul=li.querySelector('.songs');
+  li.querySelector('.open').setAttribute('aria-expanded',on);
+  if(ul)ul.remove();
+  if(!on)return;
+  ul=li.appendChild(document.createElement('ul'));ul.className='songs';
+  p.items.forEach(function(v,i){
+    var row=$('t-video').content.firstElementChild.cloneNode(true);
+    setVideo(row,v);
+    row.querySelector('.meta span').textContent=v.channel;
+    row.querySelector('.act').remove();
+    row.dataset.pl=k;row.dataset.song=i;
+    ul.appendChild(row);
+  });
+}
 
-// Recently watched, on the Search tab while the search box is empty. A video left
+// Recently watched, on the Home tab while the search box is empty. A video left
 // partway has a saved place: Resume starts it there, Start over starts it from 0.
 // Both play right after the current video, so only the buttons play, never a touch
 // on the row itself. Queue adds it to the end of the queue, x takes it out of the history.
@@ -677,11 +704,11 @@ $('saveForm').addEventListener('submit',function(e){
   e.preventDefault();var name=$('nm').value.trim();if(!name){$('nm').focus();return}
   // The TV replaces a playlist saved under the same name, so ask before one is lost.
   var old=S.playlists.filter(function(p){return p.name===name})[0],n=S.queue.length;
-  if(old&&!confirm('Replace "'+name+'", '+old.count+(old.count===1?' video':' videos')+', with '+(n===1?'this one':'these '+n)+'?'))return;
+  if(old&&!confirm('Replace "'+name+'", '+old.items.length+(old.items.length===1?' video':' videos')+', with '+(n===1?'this one':'these '+n)+'?'))return;
   $('nm').value='';$('nm').blur();post({action:'save',name:name}).then(function(ok){if(ok)toast('Saved "'+name+'"')});
 });
 document.addEventListener('click',function(e){
-  var b=e.target.closest('button,li[data-play]');if(!b)return;var d=b.dataset;
+  var b=e.target.closest('button,li[data-play],li[data-pl]');if(!b)return;var d=b.dataset;
   if(d.tab){
     document.querySelectorAll('nav button').forEach(function(x){x.classList.toggle('sel',x===b)});
     ['search','queue','lists','settings'].forEach(function(t){$('v-'+t).hidden=t!==d.tab});
@@ -725,13 +752,22 @@ document.addEventListener('click',function(e){
     var i=+d.rm,gone=S.queue[i],was=i===S.current;if(!gone)return;
     post({action:'remove',index:i}).then(function(ok){if(ok)toast('Removed "'+gone.title+'"','Undo',function(){post({action:'add',video:gone,index:i,current:was})})});
   }
-  else if(d.pl!=null){
-    // The TV swaps the whole queue for the playlist, so ask before a queue is lost.
-    var pl=S.playlists[+d.pl],n=S.queue.length;
-    if(n&&!confirm('Replace the '+n+(n===1?' video':' videos')+' in the queue with "'+pl.name+'"?'))return;
-    post({action:'playPlaylist',name:pl.name}).then(function(ok){if(ok)toast('Playing "'+pl.name+'"')});
+  else if(d.open!=null){
+    var nm=S.playlists[+d.open].name;
+    if(!opened.delete(nm))opened.add(nm);
+    showSongs(+d.open);
   }
-  else if(d.del!=null){var p=S.playlists[+d.del];if(confirm('Delete playlist "'+p.name+'"?'))post({action:'deletePlaylist',name:p.name}).then(function(ok){if(ok)toast('Deleted "'+p.name+'"')})}
+  else if(d.pl!=null){
+    // The Play button starts at the first song, a touch on a song starts there.
+    // The TV swaps the whole queue for the playlist, so ask before a queue is lost.
+    // A queue that already is this playlist loses nothing.
+    var pl=S.playlists[+d.pl],n=S.queue.length,ids=function(a){return a.map(function(v){return v.id}).join()};
+    var same=ids(S.queue)===ids(pl.items);
+    if(same&&d.song!=null&&+d.song===S.current)return;   // already playing, as in the queue
+    if(n&&!same&&!confirm('Replace the '+n+(n===1?' video':' videos')+' in the queue with "'+pl.name+'"?'))return;
+    post({action:'playPlaylist',name:pl.name,index:+(d.song||0)}).then(function(ok){if(ok)toast('Playing "'+pl.name+'"')});
+  }
+  else if(d.del!=null){var p=S.playlists[+d.del];if(confirm('Delete playlist "'+p.name+'"?'))post({action:'deletePlaylist',name:p.name}).then(function(ok){if(ok){opened.delete(p.name);toast('Deleted "'+p.name+'"')}})}
   else if(d.play!=null&&+d.play!==S.current)post({action:'play',index:+d.play});
 });
 document.addEventListener('visibilitychange',renderNow);

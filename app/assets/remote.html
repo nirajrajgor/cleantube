@@ -728,7 +728,7 @@ $('saveForm').addEventListener('submit',function(e){
     if(!ok)return;
     // The video on the TV always stays, so offer to clear only when there is more.
     var more=S.queue.length>(S.current>=0?1:0);
-    toast('Saved "'+name+'"',more&&'Clear queue',function(){post({action:'clearQueue'}).then(function(ok){if(ok)toast('Queue cleared')})});
+    toast('Saved "'+name+'"',more&&'Clear queue',function(){post({action:'clearQueue',name:name}).then(function(ok){if(ok)toast('Queue cleared')})});
   });
 });
 document.addEventListener('click',function(e){
@@ -776,12 +776,12 @@ document.addEventListener('click',function(e){
   else if(d.pl!=null){
     // The Play button starts at the first song, a touch on a song starts there.
     // The TV swaps the whole queue for the playlist, so ask before a queue is lost.
-    // A queue that already is this playlist loses nothing.
-    var pl=S.playlists[+d.pl],n=S.queue.length,ids=function(a){return a.map(function(v){return v.id}).join()};
+    // A queue that already is this playlist stays as it is and only plays from there.
+    var pl=S.playlists[+d.pl],n=S.queue.length,at=+(d.song||0),ids=function(a){return a.map(function(v){return v.id}).join()};
     var same=ids(S.queue)===ids(pl.items);
-    if(same&&d.song!=null&&+d.song===S.current)return;   // already playing, as in the queue
+    if(same&&d.song!=null&&at===S.current)return;   // already playing, as in the queue
     if(n&&!same&&!confirm('Replace the '+n+(n===1?' video':' videos')+' in the queue with "'+pl.name+'"?'))return;
-    post({action:'playPlaylist',name:pl.name,index:+(d.song||0)}).then(function(ok){if(ok)toast('Playing "'+pl.name+'"')});
+    post(same?{action:'play',index:at}:{action:'playPlaylist',name:pl.name,index:at,id:d.song!=null?pl.items[at].id:''}).then(function(ok){if(ok)toast('Playing "'+pl.name+'"')});
   }
   else if(d.del!=null){var p=S.playlists[+d.del];if(confirm('Delete playlist "'+p.name+'"?'))post({action:'deletePlaylist',name:p.name}).then(function(ok){if(ok){opened.delete(p.name);toast('Deleted "'+p.name+'"')}})}
   else if(d.play!=null&&+d.play!==S.current)post({action:'play',index:+d.play});

@@ -40,8 +40,8 @@ input[type=range]{flex:1;margin:0;accent-color:var(--pri);height:28px}
 .ctl .skip svg{width:30px;height:30px;font-family:system-ui,-apple-system,sans-serif}
 .ctl .trk svg{width:26px;height:26px}
 
-/* Small player, shown once the big one has scrolled out of view */
-.mini{position:fixed;top:calc(8px + env(safe-area-inset-top));left:0;right:0;z-index:3;padding:0 16px;pointer-events:none;opacity:0;visibility:hidden;transform:translateY(-8px);transition:opacity .15s,transform .15s,visibility .15s}
+/* Small player above the tab bar, shown while the big one is out of view */
+.mini{position:fixed;bottom:calc(68px + env(safe-area-inset-bottom));left:0;right:0;z-index:3;padding:0 8px;pointer-events:none;opacity:0;visibility:hidden;transform:translateY(8px);transition:opacity .15s,transform .15s,visibility .15s}
 .mini.on{opacity:1;visibility:visible;transform:none}
 .mini>div{position:relative;overflow:hidden;max-width:528px;margin:0 auto;pointer-events:auto;display:flex;align-items:center;gap:6px;padding:6px 8px 8px;background:var(--card);border:1px solid var(--line);border-radius:14px;box-shadow:var(--shadow)}
 .mini img{width:56px;height:32px;border-radius:5px;object-fit:cover;background:var(--soft);flex:none;margin-right:4px}
@@ -112,6 +112,8 @@ nav .badge:empty{display:none}
 nav .pip{position:absolute;top:6px;left:calc(50% + 8px);width:10px;height:10px;border-radius:50%;background:var(--pri);border:2px solid var(--card)}
 
 .toast{position:fixed;left:50%;bottom:calc(76px + env(safe-area-inset-bottom));transform:translate(-50%,8px);background:var(--fg);color:var(--bg);font-size:13px;padding:8px 14px;border-radius:999px;opacity:0;transition:opacity .2s,transform .2s;pointer-events:none;z-index:5;white-space:nowrap;display:flex;align-items:center;gap:12px;max-width:calc(100% - 32px)}
+.bar-on .toast{bottom:calc(132px + env(safe-area-inset-bottom))}
+.bar-on .wrap{padding-bottom:calc(150px + env(safe-area-inset-bottom))}
 .toast span{overflow:hidden;text-overflow:ellipsis}
 .toast.act{pointer-events:auto;padding:5px 5px 5px 14px}
 .toast button{flex:none;border:0;border-radius:999px;background:var(--bg);color:var(--fg);font-size:13px;font-weight:700;padding:6px 12px}
@@ -156,6 +158,7 @@ nav .pip{position:absolute;top:6px;left:calc(50% + 8px);width:10px;height:10px;b
 </head><body>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
   <symbol id="i-search" viewBox="0 0 24 24"><path d="M10 2a8 8 0 0 1 6.32 12.9l5.39 5.4-1.41 1.4-5.4-5.39A8 8 0 1 1 10 2Zm0 2a6 6 0 1 0 0 12 6 6 0 0 0 0-12Z"/></symbol>
+  <symbol id="i-home" viewBox="0 0 24 24"><path d="M12 3 2 12h3v8h6v-6h2v6h6v-8h3L12 3Z"/></symbol>
   <symbol id="i-queue" viewBox="0 0 24 24"><path d="M3 5h14v2H3V5Zm0 6h14v2H3v-2Zm0 6h9v2H3v-2Zm13-1 6 3.5-6 3.5v-7Z"/></symbol>
   <symbol id="i-list" viewBox="0 0 24 24"><path d="M4 4h16a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1Zm1 2v12h14V6H5Zm5 2.5 5 3.5-5 3.5v-7Z"/></symbol>
   <symbol id="i-play" viewBox="0 0 24 24"><path d="M7 4.5v15a1 1 0 0 0 1.52.85l12-7.5a1 1 0 0 0 0-1.7l-12-7.5A1 1 0 0 0 7 4.5Z"/></symbol>
@@ -177,17 +180,6 @@ nav .pip{position:absolute;top:6px;left:calc(50% + 8px);width:10px;height:10px;b
   <div class="top"><h1>CleanTube</h1><div class="dot" id="dot"><i></i><span>TV connected</span></div></div>
   <div class="banner" id="banner" hidden>Can't reach the TV. Is CleanTube open on it?</div>
 
-  <section class="np" id="np" hidden>
-    <div class="np-head"><img id="npImg" alt=""><div class="meta"><small id="npState">Playing on TV</small><b id="npT"></b></div></div>
-    <div class="seek"><span id="tNow">0:00</span><input type="range" id="seek" min="0" max="0" step="1" value="0" aria-label="Seek"><span id="tDur">0:00</span></div>
-    <div class="ctl">
-      <button class="trk" id="prev" aria-label="Previous video"><svg><use href="#i-prev"/></svg></button>
-      <button class="skip" id="back10" aria-label="Back 10 seconds"><svg viewBox="0 0 24 24"><path d="M12 5a8 8 0 1 1-8 8" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><path d="M12 1.6 7.6 5 12 8.4Z"/><text x="12" y="16.2" font-size="7.4" font-weight="700" text-anchor="middle">10</text></svg></button>
-      <button class="big" id="pp" aria-label="Pause"><svg><use href="#i-pause"/></svg></button>
-      <button class="skip" id="fwd10" aria-label="Forward 10 seconds"><svg viewBox="0 0 24 24"><path d="M12 5a8 8 0 1 0 8 8" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><path d="M12 1.6 16.4 5 12 8.4Z"/><text x="12" y="16.2" font-size="7.4" font-weight="700" text-anchor="middle">10</text></svg></button>
-      <button class="trk" id="next" aria-label="Next video"><svg><use href="#i-next"/></svg></button>
-    </div>
-  </section>
   <div class="mini" id="mini"><div>
     <img id="mnImg" alt=""><b id="mnT"></b>
     <button id="mPrev" aria-label="Previous video"><svg><use href="#i-prev"/></svg></button>
@@ -196,11 +188,22 @@ nav .pip{position:absolute;top:6px;left:calc(50% + 8px);width:10px;height:10px;b
     <i id="mnBar"></i>
   </div></div>
 
-  <section id="v-search">
+  <section id="v-home">
     <div class="sbox"><svg><use href="#i-search"/></svg><input id="q" type="search" placeholder="Search YouTube" aria-label="Search YouTube" enterkeyhint="search" autocomplete="off"><button class="clr" id="clr" aria-label="Clear" hidden><svg><use href="#i-x"/></svg></button></div>
     <ul id="res"></ul>
     <div class="empty" id="resEmpty" hidden></div>
-    <div id="hisBox">
+    <div id="idle">
+      <section class="np" id="np" hidden>
+        <div class="np-head"><img id="npImg" alt=""><div class="meta"><small id="npState">Playing on TV</small><b id="npT"></b></div></div>
+        <div class="seek"><span id="tNow">0:00</span><input type="range" id="seek" min="0" max="0" step="1" value="0" aria-label="Seek"><span id="tDur">0:00</span></div>
+        <div class="ctl">
+          <button class="trk" id="prev" aria-label="Previous video"><svg><use href="#i-prev"/></svg></button>
+          <button class="skip" id="back10" aria-label="Back 10 seconds"><svg viewBox="0 0 24 24"><path d="M12 5a8 8 0 1 1-8 8" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><path d="M12 1.6 7.6 5 12 8.4Z"/><text x="12" y="16.2" font-size="7.4" font-weight="700" text-anchor="middle">10</text></svg></button>
+          <button class="big" id="pp" aria-label="Pause"><svg><use href="#i-pause"/></svg></button>
+          <button class="skip" id="fwd10" aria-label="Forward 10 seconds"><svg viewBox="0 0 24 24"><path d="M12 5a8 8 0 1 0 8 8" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><path d="M12 1.6 16.4 5 12 8.4Z"/><text x="12" y="16.2" font-size="7.4" font-weight="700" text-anchor="middle">10</text></svg></button>
+          <button class="trk" id="next" aria-label="Next video"><svg><use href="#i-next"/></svg></button>
+        </div>
+      </section>
       <div class="sec"><div><b>Recently watched</b><small>The last 200 videos on this TV</small></div></div>
       <ul id="his"></ul>
       <div class="empty" id="hisEmpty">Videos you watch on the TV show up here.</div>
@@ -211,7 +214,7 @@ nav .pip{position:absolute;top:6px;left:calc(50% + 8px);width:10px;height:10px;b
   <section id="v-queue" hidden>
     <div class="qhead"><b id="qTitle">Queue</b><button class="btn pri" id="playAll"><svg><use href="#i-play"/></svg>Play all</button></div>
     <ul id="qu"></ul>
-    <div class="empty" id="quEmpty">Queue is empty. Add videos from Search.</div>
+    <div class="empty" id="quEmpty">Queue is empty. Search for videos on Home.</div>
     <form class="save" id="saveForm"><input id="nm" placeholder="Save queue as playlist" aria-label="Playlist name" maxlength="60"><button class="btn" id="saveBtn">Save</button></form>
     <div class="sec"><div><b>Suggested</b><small id="sugNote">Based on your last queued songs</small></div><button class="btn sm" id="sugRefresh" type="button"><svg><use href="#i-refresh"/></svg>Refresh</button></div>
     <ul id="sug"></ul>
@@ -236,7 +239,7 @@ nav .pip{position:absolute;top:6px;left:calc(50% + 8px);width:10px;height:10px;b
 </div>
 
 <nav><div>
-  <button data-tab="search" class="sel"><svg><use href="#i-search"/></svg>Search</button>
+  <button data-tab="home" class="sel"><svg><use href="#i-home"/></svg>Home</button>
   <button data-tab="queue"><svg><use href="#i-queue"/></svg>Queue<span class="badge" id="qBadge"></span></button>
   <button data-tab="lists"><svg><use href="#i-list"/></svg>Playlists</button>
   <button data-tab="settings"><svg><use href="#i-gear"/></svg>Settings<span class="pip" id="upPip" hidden></span></button>
@@ -345,11 +348,11 @@ function renderAddList(ul,items){
     return sg;
   });
 }
-// An empty search box shows what was watched lately, the other way to find something to play.
+// An empty search box shows the player and what was watched lately. A search takes their place.
 function renderResults(){
   var idle=$('q').value.trim().length<2;
   renderAddList($('res'),results);
-  $('hisBox').hidden=!idle;
+  $('idle').hidden=!idle;miniCheck();
   $('resEmpty').hidden=idle||results.length>0||searching;
 }
 
@@ -516,8 +519,20 @@ function togglePlay(){
 function nextVideo(){if(S.current+1<S.queue.length)post({action:'play',index:S.current+1})}
 // Like a music player: back to the start of this video first, the one before it on a second tap.
 function prevVideo(){if(S.current>0&&position()<4)post({action:'play',index:S.current-1});else seekTo(0)}
-// The small player takes over when the big one is off screen.
-function miniCheck(){var np=$('np');$('mini').classList.toggle('on',!np.hidden&&np.getBoundingClientRect().bottom<8)}
+// The small player takes over when the big one is off screen: scrolled away, behind a
+// search, or on another tab. An element that isn't shown measures 0, so one check covers all.
+function miniCheck(){
+  var np=$('np'),on=!np.hidden&&np.getBoundingClientRect().bottom<8;
+  $('mini').classList.toggle('on',on);document.body.classList.toggle('bar-on',on);
+}
+function showTab(tab){
+  document.querySelectorAll('nav button').forEach(function(x){x.classList.toggle('sel',x.dataset.tab===tab)});
+  ['home','queue','lists','settings'].forEach(function(t){$('v-'+t).hidden=t!==tab});
+  window.scrollTo(0,0);miniCheck();
+  if(tab==='queue')loadSug(false);
+  if(tab==='home')renderHistory();   // brings "3 min ago" up to date
+  if(tab==='settings'&&S.update&&S.update.status==='idle')post({action:'checkUpdate'});
+}
 function seekTo(t){t=Math.max(0,Math.min(t,S.dur||t));S.pos=t;got=performance.now();tick();post({action:'seek',to:t})}
 
 // ---------- Search: debounced, cancels stale requests, remembers recent answers ----------
@@ -526,7 +541,7 @@ function search(q,now){
   clearTimeout(timer);
   q=q.trim();
   $('clr').hidden=!q;
-  $('hisBox').hidden=q.length>=2;   // gone the moment a search starts, not when its answer lands
+  $('idle').hidden=q.length>=2;miniCheck();   // gone the moment a search starts, not when its answer lands
   if(q.length<2){if(ctrl)ctrl.abort();searching=false;results=[];resultsFor='';renderResults();return}
   if(q===resultsFor)return;
   if(cache.has(q)){show(q,cache.get(q));return}
@@ -661,7 +676,7 @@ function dragPlace(){
 // Scrolls the page while the finger rests near the top or bottom edge.
 function dragFrame(){
   if(!drag)return;
-  var v=drag.y<90?-8:drag.y>window.innerHeight-90?8:0;
+  var v=drag.y<90?-8:drag.y>window.innerHeight-($('mini').classList.contains('on')?150:90)?8:0;
   if(v){window.scrollBy(0,v);dragPlace()}
   drag.raf=requestAnimationFrame(dragFrame);
 }
@@ -696,8 +711,12 @@ $('fwd10').addEventListener('click',function(){seekTo(position()+10)});
 $('pp').addEventListener('click',togglePlay);$('mPp').addEventListener('click',togglePlay);
 $('prev').addEventListener('click',prevVideo);$('mPrev').addEventListener('click',prevVideo);
 $('next').addEventListener('click',nextVideo);$('mNext').addEventListener('click',nextVideo);
-// Tapping the small player's title brings the full controls back.
-$('mini').addEventListener('click',function(e){if(!e.target.closest('button'))window.scrollTo({top:0,behavior:'smooth'})});
+// Tapping the small player's title brings the full controls back, also from a search or another tab.
+$('mini').addEventListener('click',function(e){
+  if(e.target.closest('button'))return;
+  if($('np').offsetParent){window.scrollTo({top:0,behavior:'smooth'});return}
+  $('q').value='';search('');showTab('home');
+});
 window.addEventListener('scroll',miniCheck,{passive:true});
 $('playAll').addEventListener('click',function(){post({action:'play',index:0})});
 $('saveForm').addEventListener('submit',function(e){
@@ -714,15 +733,7 @@ $('saveForm').addEventListener('submit',function(e){
 });
 document.addEventListener('click',function(e){
   var b=e.target.closest('button,li[data-play],li[data-pl]');if(!b)return;var d=b.dataset;
-  if(d.tab){
-    document.querySelectorAll('nav button').forEach(function(x){x.classList.toggle('sel',x===b)});
-    ['search','queue','lists','settings'].forEach(function(t){$('v-'+t).hidden=t!==d.tab});
-    window.scrollTo(0,0);miniCheck();
-    if(d.tab==='queue')loadSug(false);
-    if(d.tab==='search')renderHistory();   // brings "3 min ago" up to date
-    if(d.tab==='settings'&&S.update&&S.update.status==='idle')post({action:'checkUpdate'});
-    return;
-  }
+  if(d.tab){showTab(d.tab);return}
   if(b.id==='sugRefresh'){if(S.queue.length)loadSug(true);return}
   if(b.id==='upCheck'){post({action:'checkUpdate'});return}
   if(b.id==='upInstall'){post({action:'installUpdate'}).then(function(ok){if(ok)toast('Starting update on TV')});return}

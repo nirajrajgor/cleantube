@@ -705,7 +705,12 @@ $('saveForm').addEventListener('submit',function(e){
   // The TV replaces a playlist saved under the same name, so ask before one is lost.
   var old=S.playlists.filter(function(p){return p.name===name})[0],n=S.queue.length;
   if(old&&!confirm('Replace "'+name+'", '+old.items.length+(old.items.length===1?' video':' videos')+', with '+(n===1?'this one':'these '+n)+'?'))return;
-  $('nm').value='';$('nm').blur();post({action:'save',name:name}).then(function(ok){if(ok)toast('Saved "'+name+'"')});
+  $('nm').value='';$('nm').blur();post({action:'save',name:name}).then(function(ok){
+    if(!ok)return;
+    // The video on the TV always stays, so offer to clear only when there is more.
+    var more=S.queue.length>(S.current>=0?1:0);
+    toast('Saved "'+name+'"',more&&'Clear queue',function(){post({action:'clearQueue'}).then(function(ok){if(ok)toast('Queue cleared')})});
+  });
 });
 document.addEventListener('click',function(e){
   var b=e.target.closest('button,li[data-play],li[data-pl]');if(!b)return;var d=b.dataset;

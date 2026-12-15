@@ -50,7 +50,7 @@ final class PhoneRemote {
     private static final int FIRST_PORT = 8080;
     // Commands that change the queue or playlists, so they are written to storage.
     private static final Set<String> SAVED = new HashSet<>(java.util.Arrays.asList(
-            "add", "remove", "move", "save", "playPlaylist", "deletePlaylist",
+            "add", "remove", "move", "save", "clearQueue", "playPlaylist", "deletePlaylist",
             "playHistory", "removeHistory", "clearHistory"));
     // Videos opened on the TV, newest first. Older ones drop off.
     private static final int HISTORY_SIZE = 200;
@@ -374,6 +374,14 @@ final class PhoneRemote {
                 removePlaylist(name);
                 playlists.put(new JSONObject().put("name", name)
                         .put("items", new JSONArray(queue.toString())));
+                break;
+            }
+            case "clearQueue": {
+                // The video on the TV stays, so the phone keeps its controls.
+                JSONObject on = current >= 0 ? queue.optJSONObject(current) : null;
+                queue = new JSONArray();
+                if (on != null) queue.put(on);
+                current = on != null ? 0 : -1;
                 break;
             }
             case "playPlaylist": {

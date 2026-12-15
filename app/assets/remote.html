@@ -542,7 +542,7 @@ function search(q,now){
   q=q.trim();
   $('clr').hidden=!q;
   $('idle').hidden=q.length>=2;miniCheck();   // gone the moment a search starts, not when its answer lands
-  if(q.length<2){if(ctrl)ctrl.abort();searching=false;results=[];resultsFor='';renderResults();return}
+  if(q.length<2){if(ctrl)ctrl.abort();searching=false;results=[];resultsFor='';unskeleton();renderResults();return}
   if(q===resultsFor)return;
   if(cache.has(q)){show(q,cache.get(q));return}
   timer=setTimeout(function(){run(q)},now?0:400);
@@ -561,10 +561,10 @@ function run(q){
 }
 function show(q,r){
   searching=false;resultsFor=q;results=r;
-  var ul=$('res');if(ul.classList.contains('sk')){ul.classList.remove('sk');ul.textContent='';ul._rows=null}
-  renderResults();
+  unskeleton();renderResults();
   if(!r.length){$('resEmpty').hidden=false;$('resEmpty').textContent='No results.'}
 }
+function unskeleton(){var ul=$('res');if(ul.classList.contains('sk')){ul.classList.remove('sk');ul.textContent='';ul._rows=null}}
 function skeleton(){
   var ul=$('res');if(results.length)return;   // keep old results visible while the new ones load
   ul.classList.add('sk');ul._rows=null;

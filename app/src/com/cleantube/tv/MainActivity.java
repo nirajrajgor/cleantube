@@ -9,6 +9,7 @@ import android.graphics.Color;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.SystemClock;
 import android.view.Display;
 import android.view.Gravity;
 import android.view.KeyEvent;
@@ -52,6 +53,8 @@ public class MainActivity extends Activity implements PhoneRemote.Player, Update
 
     private static final String HOME = "https://www.youtube.com/tv";
     private static final int MIC_REQUEST = 1;
+    /** Away from the screen this long, the page is replaced on return instead of resumed. */
+    private static final long STALE_MS = 30 * 60 * 1000L;
 
     WebView web;
     String script;
@@ -65,6 +68,8 @@ public class MainActivity extends Activity implements PhoneRemote.Player, Update
     boolean onWatchPage;
     String ip;             // the TV's Wi-Fi address, looked up on start and resume
     boolean backPressed;   // saw the Back press, so its release is ours
+    long pausedAt;         // when we left the screen (elapsedRealtime), 0 while on it
+    boolean freshStart;    // restarting to drop an old page, so don't save it
 
     @Override
     protected void onCreate(Bundle state) {
@@ -262,11 +267,23 @@ public class MainActivity extends Activity implements PhoneRemote.Player, Update
         if (remote != null) remote.onAppPaused();
         web.onPause();
         CookieManager.getInstance().flush();
+        pausedAt = SystemClock.elapsedRealtime();
     }
 
     @Override
     protected void onResume() {
         super.onResume();
+        long away = pausedAt == 0 ? 0 : SystemClock.elapsedRealtime() - pausedAt;
+        pausedAt = 0;
+        if (away >= STALE_MS) {
+            // YouTube's page hangs when it is resumed after hours in the background, like
+            // the first open after the TV slept overnight. Start over with a new web view,
+            // the same as closing the app and opening it again.
+            freshStart = true;
+            web.setVisibility(android.view.View.INVISIBLE);
+            recreate();
+            return;
+        }
         web.onResume();
         remoteCall("sync()");   // the video may have gone on or stopped while we were away
         ip = localIp();   // the TV may have joined another network meanwhile
@@ -276,7 +293,7 @@ public class MainActivity extends Activity implements PhoneRemote.Player, Update
     @Override
     protected void onSaveInstanceState(Bundle out) {
         super.onSaveInstanceState(out);
-        web.saveState(out);
+        if (!freshStart) web.saveState(out);
     }
 
     @Override

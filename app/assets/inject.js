@@ -223,9 +223,10 @@
   // answers arrive, so they are kept in localStorage. Until the first answers: no AV1,
   // which costs one launch without it on TVs that have it, and VP9 at any size.
   var hwMax = { av1: 0, vp9: 2160 };
+  var hwKnown = false;   // hwMax holds the web view's answers, not the defaults above
   try {
     var savedHw = JSON.parse(localStorage.getItem(HW_KEY) || 'null');
-    if (savedHw && savedHw.av1 >= 0 && savedHw.vp9 >= 0) hwMax = savedHw;
+    if (savedHw && savedHw.av1 >= 0 && savedHw.vp9 >= 0) { hwMax = savedHw; hwKnown = true; }
   } catch (e) {}
   var softwareOnly = function (type, width, height) {
     var codec = /av01/i.test(type) ? 'av1' : /vp0?9/i.test(type) ? 'vp9' : '';
@@ -233,6 +234,27 @@
     // A decoder's limit applies to both sides, so a tall video needs the larger size.
     var side = Math.max(width || 0, (height || 0) * 16 / 9);
     return hwMax[codec] < (side > 2560 ? 2160 : side > 1920 ? 1440 : 1080);
+  };
+  // For the phone remote's "About this TV" card. plainIsType is the web view's own format
+  // check, kept from before it is replaced below. channels is how many the web view can
+  // output, not what CleanTube plays, which is stereo. -1 means a question got no answer.
+  var plainIsType = window.MediaSource && MediaSource.isTypeSupported;
+  var reportMedia = function () {
+    if (!Native || !Native.mediaSupport) return;
+    var channels = -1, dolby = -1;
+    try {
+      var audio = new AudioContext();
+      channels = audio.destination.maxChannelCount || -1;
+      audio.close();
+    } catch (e) {}
+    try {
+      dolby = ['ec-3', 'ac-3'].some(function (c) {
+        return plainIsType.call(MediaSource, 'audio/mp4; codecs="' + c + '"');
+      }) ? 1 : 0;
+    } catch (e) {}
+    try {
+      Native.mediaSupport(hwKnown ? hwMax.vp9 : -1, hwKnown ? hwMax.av1 : -1, channels, dolby);
+    } catch (e) {}
   };
   if (navigator.mediaCapabilities && navigator.mediaCapabilities.decodingInfo) {
     try {
@@ -251,15 +273,21 @@
           hwFailed = true;
         }).then(function () {
           // A question that failed is not an answer: keep what we had.
-          if (--hwWaiting || hwFailed) return;
-          hwMax = hwFound;
-          try { localStorage.setItem(HW_KEY, JSON.stringify(hwFound)); } catch (e) {}
+          if (--hwWaiting) return;
+          if (!hwFailed) {
+            hwMax = hwFound;
+            hwKnown = true;
+            try { localStorage.setItem(HW_KEY, JSON.stringify(hwFound)); } catch (e) {}
+          }
+          reportMedia();
         });
       };
       for (var hwCodec in HW_PROBES) {
         for (var hwSize = 0; hwSize < HW_SIZES.length; hwSize++) probeHw(hwCodec, hwSize);
       }
     } catch (e) {}
+  } else {
+    reportMedia();
   }
 
   // YouTube's TV player tests the format check with impossible values (width=99999,

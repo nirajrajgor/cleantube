@@ -28,6 +28,9 @@ import android.webkit.WebViewClient;
 import android.widget.FrameLayout;
 import android.widget.TextView;
 
+import org.json.JSONException;
+import org.json.JSONObject;
+
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -44,6 +47,8 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * CleanTube: YouTube's own TV interface (youtube.com/tv) in a full-screen web view,
@@ -70,6 +75,8 @@ public class MainActivity extends Activity implements PhoneRemote.Player, Update
     boolean backPressed;   // saw the Back press, so its release is ours
     long pausedAt;         // when we left the screen (elapsedRealtime), 0 while on it
     boolean freshStart;    // restarting to drop an old page, so don't save it
+    String webViewVersion = "";    // "138", or "" when unknown
+    volatile JSONObject media;     // what the web view can play, null until the page has said
 
     @Override
     protected void onCreate(Bundle state) {
@@ -78,6 +85,8 @@ public class MainActivity extends Activity implements PhoneRemote.Player, Update
 
         script = readAsset("inject.js");
         userAgent = buildUserAgent();
+        Matcher chrome = Pattern.compile("Chrome/(\\d+)").matcher(WebSettings.getDefaultUserAgent(this));
+        if (chrome.find()) webViewVersion = chrome.group(1);
 
         web = new WebView(this);
         web.setBackgroundColor(Color.BLACK);
@@ -194,6 +203,33 @@ public class MainActivity extends Activity implements PhoneRemote.Player, Update
         });
     }
 
+    /**
+     * For the "About this TV" card. People paste it into public issues, so it must never
+     * hold anything personal, such as the TV's own name ("Sam's TV") or its address.
+     */
+    @Override
+    public JSONObject device() throws JSONException {
+        String tv = Build.MODEL.toLowerCase(Locale.ROOT).startsWith(Build.MANUFACTURER.toLowerCase(Locale.ROOT))
+                ? Build.MODEL : Build.MANUFACTURER + " " + Build.MODEL;
+        boolean mic = checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED;
+        return new JSONObject().put("tv", tv).put("system", systemName())
+                .put("webView", webViewVersion).put("mic", mic).put("media", media);
+    }
+
+    private String systemName() {
+        if (!getPackageManager().hasSystemFeature("amazon.hardware.fire_tv")) {
+            return "Android " + Build.VERSION.RELEASE;
+        }
+        // Fire OS has no public version call. Each version is built on one Android version.
+        switch (Build.VERSION.SDK_INT) {
+            case 25: return "Fire OS 6";
+            case 28: return "Fire OS 7";
+            case 30: return "Fire OS 8";
+            case 34: return "Fire OS 14";
+            default: return "Fire OS on Android " + Build.VERSION.RELEASE;
+        }
+    }
+
     void updateBadge() {
         boolean show = remote != null && remote.port > 0 && ip != null && !onWatchPage;
         if (show) badge.setText("Phone remote: " + ip + ":" + remote.port);
@@ -288,6 +324,7 @@ public class MainActivity extends Activity implements PhoneRemote.Player, Update
         remoteCall("sync()");   // the video may have gone on or stopped while we were away
         ip = localIp();   // the TV may have joined another network meanwhile
         updateBadge();
+        if (remote != null) remote.refresh();   // the microphone may have been allowed in Settings
     }
 
     @Override
@@ -325,6 +362,22 @@ public class MainActivity extends Activity implements PhoneRemote.Player, Update
         @JavascriptInterface
         public void progress(double pos, double dur, boolean paused, boolean advancing, double rate) {
             if (a.remote != null) a.remote.onProgress(pos, dur, paused, advancing, rate);
+        }
+
+        /**
+         * What the web view can play. vp9 and av1 are the tallest frame it decodes in
+         * hardware, 0 for none. channels is how many it can output, and dolby is 1 or 0.
+         * -1 anywhere means it didn't say.
+         */
+        @JavascriptInterface
+        public void mediaSupport(int vp9, int av1, int channels, int dolby) {
+            try {
+                a.media = new JSONObject().put("vp9", vp9).put("av1", av1)
+                        .put("channels", channels).put("dolby", dolby);
+            } catch (JSONException e) {
+                return;
+            }
+            if (a.remote != null) a.remote.refresh();
         }
 
         /** A video finished playing. Returns the next queued video to open, or "". */
@@ -630,6 +683,7 @@ public class MainActivity extends Activity implements PhoneRemote.Player, Update
 
     @Override
     public void onRequestPermissionsResult(int code, String[] perms, int[] results) {
+        if (remote != null) remote.refresh();
         if (code != MIC_REQUEST || pendingMic == null) return;
         if (results.length > 0 && results[0] == PackageManager.PERMISSION_GRANTED) {
             pendingMic.grant(new String[]{PermissionRequest.RESOURCE_AUDIO_CAPTURE});

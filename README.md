@@ -6,7 +6,7 @@ An ad-free YouTube app for Android TV, Google TV, Fire TV and Firestick.
 
 ## Why CleanTube
 
-- **Tiny.** The APK is under 75 KB.
+- **Tiny.** The APK is under 80 KB.
 - **Three permissions.** Internet, the microphone for voice search, and installing its own updates.
 - **No tracking.** No analytics and no third-party libraries. It only connects to YouTube, Google, and GitHub for updates.
 

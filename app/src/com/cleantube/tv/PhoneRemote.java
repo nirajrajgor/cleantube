@@ -45,6 +45,8 @@ final class PhoneRemote {
         void pauseVideo(boolean pause);
         void seekVideo(double seconds);
         void remoteReady();
+        /** What this TV is and what its web view can play, for the Settings tab. */
+        JSONObject device() throws JSONException;
     }
 
     private static final int FIRST_PORT = 8080;
@@ -304,7 +306,7 @@ final class PhoneRemote {
                     .put("paused", paused).put("playlists", playlists).put("history", history)
                     .put("pos", position()).put("dur", dur).put("advancing", advancing && current >= 0)
                     .put("rate", rate)
-                    .put("update", updater.state()).toString();
+                    .put("update", updater.state()).put("device", player.device()).toString();
         } catch (JSONException e) {
             return "{}";
         }

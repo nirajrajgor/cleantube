@@ -138,6 +138,12 @@ nav .pip{position:absolute;top:6px;left:calc(50% + 8px);width:10px;height:10px;b
 .btn.wide{display:flex;justify-content:center;width:100%;margin-top:14px}
 .hint{font-size:13px;color:var(--muted);margin:10px 0 0}
 .hint.err{color:var(--pri)}
+#dev{margin-top:12px}
+#dev dl{margin:12px 0 0;font-size:14px}
+#dev dl div{display:flex;justify-content:space-between;gap:12px;padding:8px 0;border-top:1px solid var(--line)}
+#dev dl div:last-child{padding-bottom:0}
+#dev dt{color:var(--muted);flex:none}
+#dev dd{margin:0;min-width:0;text-align:right;font-weight:500;overflow-wrap:anywhere}
 #hisClear{margin-top:12px}
 #pls>li{flex-wrap:wrap}
 .open{flex:1;min-width:0;min-height:54px;display:flex;align-items:center;gap:8px;border:0;background:none;padding:0;text-align:left}
@@ -235,6 +241,11 @@ nav .pip{position:absolute;top:6px;left:calc(50% + 8px);width:10px;height:10px;b
       <button class="btn wide" id="upCheck" type="button">Check for updates</button>
       <p class="hint" id="upHint" hidden></p>
     </div>
+    <div class="card" id="dev" hidden>
+      <div class="st"><span class="ic"><svg><use href="#i-tv"/></svg></span><div><b>About this TV</b><small>Include this when you report a problem</small></div></div>
+      <dl id="devList"></dl>
+      <button class="btn wide" id="devCopy" type="button">Copy details</button>
+    </div>
   </section>
 </div>
 
@@ -329,6 +340,8 @@ function apply(s){
   if(p!==sig.lists){sig.lists=p;renderLists()}
   var u=JSON.stringify(s.update||null);
   if(u!==sig.upd){sig.upd=u;renderUpdate()}
+  var dv=JSON.stringify(s.device||null);
+  if(dv!==sig.dev){sig.dev=dv;renderDevice()}
   renderNow();
 }
 
@@ -486,6 +499,45 @@ function renderUpdate(){
   $('upPip').hidden=!(s==='available'||steps.length||retry);
 }
 function newer(a,b){a=a.split('.');b=b.split('.');for(var i=0;i<Math.max(a.length,b.length);i++){var x=parseInt(a[i])||0,y=parseInt(b[i])||0;if(x!==y)return x>y}return false}
+
+// The "About this TV" card: what to know about a TV before looking into a problem on it.
+function videoText(m){
+  if(!m||m.vp9<0)return 'Unknown';
+  var size=function(h){return h>=2160?'4K':h+'p'};
+  if(!m.vp9&&!m.av1)return 'H.264 only';
+  if(m.vp9===m.av1)return 'VP9 and AV1 up to '+size(m.vp9);
+  if(!m.vp9)return 'AV1 up to '+size(m.av1)+', no VP9';
+  return 'VP9 up to '+size(m.vp9)+', '+(m.av1?'AV1 up to '+size(m.av1):'no AV1');
+}
+function surroundText(m){
+  if(!m||(m.channels<0&&m.dolby<0))return 'Unknown';
+  var out={1:'Mono',2:'Stereo',6:'5.1',8:'7.1'}[m.channels]||(m.channels<0?'Unknown':m.channels+' channel');
+  return out+' output, '+(m.dolby<0?'Dolby unknown':m.dolby?'Dolby':'no Dolby');
+}
+function deviceRows(){
+  var d=S.device;
+  return [['TV',d.tv],['System',d.system],['Web view',d.webView||'Unknown'],['Video',videoText(d.media)],
+    ['Surround',surroundText(d.media)],['Microphone',d.mic?'Allowed':'Not allowed']];
+}
+function renderDevice(){
+  $('dev').hidden=!S.device;if(!S.device)return;
+  $('devList').textContent='';
+  deviceRows().forEach(function(r){
+    var row=$('devList').appendChild(document.createElement('div'));
+    row.appendChild(document.createElement('dt')).textContent=r[0];
+    row.appendChild(document.createElement('dd')).textContent=r[1];
+  });
+}
+function copyDevice(){
+  var t=document.createElement('textarea'),ok=false;
+  t.value=['CleanTube '+(S.update?S.update.installed:'')].concat(deviceRows().map(function(r){return r.join(': ')})).join('\n');
+  t.readOnly=true;t.style.cssText='position:fixed;top:0;left:0;opacity:0;font-size:16px';
+  document.body.appendChild(t);t.select();t.setSelectionRange(0,t.value.length);
+  // Browsers only offer navigator.clipboard on https pages, and this one is http.
+  try{ok=document.execCommand('copy')}catch(e){}
+  t.remove();
+  toast(ok?'Copied':"Couldn't copy. Take a screenshot instead");
+}
 
 var dragging=false,ticker=0;
 function position(){return Math.min(S.dur||Infinity,S.pos+(S.advancing?(performance.now()-got)/1000*S.rate:0))}
@@ -736,6 +788,7 @@ document.addEventListener('click',function(e){
   if(d.tab){showTab(d.tab);return}
   if(b.id==='sugRefresh'){if(S.queue.length)loadSug(true);return}
   if(b.id==='upCheck'){post({action:'checkUpdate'});return}
+  if(b.id==='devCopy'){copyDevice();return}
   if(b.id==='upInstall'){post({action:'installUpdate'}).then(function(ok){if(ok)toast('Starting update on TV')});return}
   // History and playlists can't be put back, so removing from them asks first and says when it's done.
   if(b.id==='hisClear'){if(confirm('Clear the watch history on this TV?'))post({action:'clearHistory'}).then(function(ok){if(ok)toast('History cleared')});return}

@@ -4,8 +4,8 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 
-VERSION_CODE="${VERSION_CODE:-10}"
-VERSION_NAME="${VERSION_NAME:-1.9}"
+VERSION_CODE="${VERSION_CODE:-11}"
+VERSION_NAME="${VERSION_NAME:-1.10}"
 
 if [ -f .env ]; then set -a; . ./.env; set +a; fi
 TOOLS="${TOOLS:?set TOOLS in .env to the folder with aapt2, android.jar, d8.jar, apksigner.jar}"

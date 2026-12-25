@@ -78,7 +78,12 @@ final class Updater {
     private final BroadcastReceiver receiver = new BroadcastReceiver() {
         @Override
         public void onReceive(Context c, Intent i) {
-            if (KEY.equals(i.getStringExtra("key"))) result(i);
+            try {
+                if (!KEY.equals(i.getStringExtra("key"))) return;
+            } catch (RuntimeException e) {   // another app sent something unreadable
+                return;
+            }
+            result(i);
         }
     };
 
@@ -400,7 +405,9 @@ final class Updater {
                 boolean replace = dropOutdated();
                 boolean resume = tag.equals(prefs.getString("pending", "")) && allowed();
                 boolean skipped = tag.equals(prefs.getString("skipped", ""));
-                if (newer && installing(tag)) {
+                if ("confirm".equals(status())) {
+                    // Android's prompt for the last install opened during this check.
+                } else if (newer && installing(tag)) {
                     set("ready", 0, "");
                 } else if (newer && (resume || ((auto || replace) && !skipped))) {
                     synchronized (this) {

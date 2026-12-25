@@ -38,11 +38,13 @@ final class Mic {
     private static final int BLOCK = RATE / 200;        // 5 ms
     private static final int LOUD = 1000;               // quieter repeats don't click
     private static final long FLAT_MS = 3000;           // the remote can need a second to start
+    private static final long SILENT_MS = 10 * 1000L;   // YouTube gives up before this
     private static final long LONGEST_MS = 60 * 1000L;  // YouTube stops long before this
 
     private final AudioManager audio;
     private final Listener listener;
     private final Object inUse = new Object();   // before Android 10 only one recorder can be open
+    private volatile int opened;    // id of the last recording that got an open microphone
     private volatile int current;   // id of the recording that runs, 0 for none
 
     Mic(Context context, Listener listener) {
@@ -51,6 +53,7 @@ final class Mic {
     }
 
     synchronized void start(final int id) {
+        opened = 0;
         current = id;
         new Thread(() -> {
             synchronized (inUse) {   // the recording before this one closes within 50 ms
@@ -73,6 +76,11 @@ final class Mic {
         return true;
     }
 
+    /** For a TV that never answers when a microphone is opened or closed: gives up on it. */
+    void giveUpUnlessOpen(int id) {
+        if (opened != id && stop(id)) listener.failed(id);
+    }
+
     private void record(int id) {
         boolean worked = record(id, MediaRecorder.AudioSource.VOICE_RECOGNITION, true)
                 || record(id, MediaRecorder.AudioSource.MIC, false);
@@ -91,6 +99,7 @@ final class Mic {
             if (r.getState() != AudioRecord.STATE_INITIALIZED) return false;
             r.startRecording();
             if (r.getRecordingState() != AudioRecord.RECORDSTATE_RECORDING) return false;
+            opened = id;
             if (current == id) listener.started(id);
             short[] in = new short[CHUNK];
             byte[] out = new byte[CHUNK * 2];
@@ -136,7 +145,8 @@ final class Mic {
 
     /**
      * Reads one piece. Returns 0 when the recording was stopped and -1 when the input gives
-     * nothing for 3 seconds. A normal read would wait for ever and block the next recording.
+     * nothing. A normal read would wait for ever and block the next recording. A remote may
+     * only be slow, so without another microphone to try this waits longer.
      */
     private int read(AudioRecord r, short[] in, int id) {
         int got = 0;
@@ -147,7 +157,7 @@ final class Mic {
             if (n < 0) return -1;
             got += n;
             if (n > 0) last = SystemClock.elapsedRealtime();
-            else if (SystemClock.elapsedRealtime() - last > FLAT_MS) return -1;
+            else if (SystemClock.elapsedRealtime() - last > (pluggedIn() ? FLAT_MS : SILENT_MS)) return -1;
             else SystemClock.sleep(10);
         }
         return got;

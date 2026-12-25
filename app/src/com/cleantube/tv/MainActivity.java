@@ -68,6 +68,7 @@ public class MainActivity extends Activity implements PhoneRemote.Player, Update
     PermissionRequest pendingMic;
     Mic mic;
     final String micKey = UUID.randomUUID().toString();   // only our script on the page knows it
+    private boolean stopped;   // not on the screen, so nothing may start recording
     int micAsked;          // recording that waits for Android's microphone question, 0 for none
     /** True once YouTube's TV page has loaded (not offline/error/loading). */
     volatile boolean pageReady;
@@ -337,8 +338,15 @@ public class MainActivity extends Activity implements PhoneRemote.Player, Update
     }
 
     @Override
+    protected void onStart() {
+        super.onStart();
+        stopped = false;
+    }
+
+    @Override
     protected void onStop() {
         super.onStop();
+        stopped = true;
         // YouTube would wait for this recording when the user comes back.
         int listening = mic.stop();
         if (listening != 0) micCall("failed(" + listening + ",'AbortError')");
@@ -742,12 +750,14 @@ public class MainActivity extends Activity implements PhoneRemote.Player, Update
 
     /** Records for the page, after Android's question the first time. UI thread only. */
     void startMic(int id) {
-        if (web == null || web.getUrl() == null || !isYouTube(Uri.parse(web.getUrl()).getHost())) {
+        if (stopped || web == null || web.getUrl() == null
+                || !isYouTube(Uri.parse(web.getUrl()).getHost())) {
             micCall("failed(" + id + ",'NotAllowedError')");
             return;
         }
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
             mic.start(id);
+            web.postDelayed(() -> mic.giveUpUnlessOpen(id), 5000);
             return;
         }
         boolean asking = micAsked != 0;

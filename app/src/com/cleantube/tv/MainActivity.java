@@ -339,8 +339,10 @@ public class MainActivity extends Activity implements PhoneRemote.Player, Update
     @Override
     protected void onStop() {
         super.onStop();
+        // YouTube would wait for this recording when the user comes back.
+        int listening = mic.stop();
+        if (listening != 0) micCall("failed(" + listening + ",'AbortError')");
         web.onPause();   // left the app while the microphone question was open
-        mic.stop();
         // A fresh start after a long break also stops us, but the user is coming back.
         if (updater != null && !isChangingConfigurations()) updater.left();
     }

@@ -50,7 +50,7 @@ final class Mic {
         this.listener = listener;
     }
 
-    void start(final int id) {
+    synchronized void start(final int id) {
         current = id;
         new Thread(() -> {
             synchronized (inUse) {   // the recording before this one closes within 50 ms
@@ -59,22 +59,24 @@ final class Mic {
         }, "mic").start();
     }
 
-    void stop() {
+    /** Returns the id of the recording this stopped, 0 for none. */
+    synchronized int stop() {
+        int id = current;
         current = 0;
+        return id;
     }
 
-    /** Stops this recording, and leaves a newer one alone. UI thread only, like start(). */
-    void stop(int id) {
-        if (current == id) current = 0;
+    /** Stops this recording, and leaves a newer one alone. Returns false when it had stopped. */
+    synchronized boolean stop(int id) {
+        if (current != id) return false;
+        current = 0;
+        return true;
     }
 
     private void record(int id) {
         boolean worked = record(id, MediaRecorder.AudioSource.VOICE_RECOGNITION, true)
                 || record(id, MediaRecorder.AudioSource.MIC, false);
-        if (!worked && current == id) {
-            current = 0;
-            listener.failed(id);
-        }
+        if (!worked && stop(id)) listener.failed(id);
     }
 
     /** Records until stopped. Returns false when this input does not work, to try the next. */
@@ -93,30 +95,29 @@ final class Mic {
             short[] in = new short[CHUNK];
             byte[] out = new byte[CHUNK * 2];
             long start = SystemClock.elapsedRealtime();
-            boolean wasDead = true;
+            boolean clicked = true;
             int live = 0;            // pieces with sound in a row
             boolean ready = false;   // the remote is connected
             while (current == id) {
-                int n = r.read(in, 0, CHUNK);
-                if (n <= 0) return false;
+                int n = read(r, in, id);
+                if (n <= 0) return n == 0;
                 // Sound that starts or ends within a piece makes a click, so drop the next one too.
-                boolean dead = isDead(in, n);
-                if (dead || wasDead) {
+                boolean clicks = clicks(in, n);
+                if (clicks || clicked || isFlat(in, n)) {
                     Arrays.fill(in, 0, n, (short) 0);
                     live = 0;
                 } else if (++live == 3 && !ready) {
                     ready = true;
                     if (current == id) listener.ready(id);
                 }
-                wasDead = dead;
+                clicked = clicks;
                 long ran = SystemClock.elapsedRealtime() - start;
                 if (leaveWhenFlat && !ready && ran > FLAT_MS) {
                     if (pluggedIn()) return false;
                     leaveWhenFlat = false;
                 }
                 if (ran > LONGEST_MS) {
-                    current = 0;
-                    listener.failed(id);
+                    if (stop(id)) listener.failed(id);
                     return true;
                 }
                 for (int i = 0; i < n; i++) {
@@ -131,6 +132,25 @@ final class Mic {
         } finally {
             if (r != null) r.release();
         }
+    }
+
+    /**
+     * Reads one piece. Returns 0 when the recording was stopped and -1 when the input gives
+     * nothing for 3 seconds. A normal read would wait for ever and block the next recording.
+     */
+    private int read(AudioRecord r, short[] in, int id) {
+        int got = 0;
+        long last = SystemClock.elapsedRealtime();
+        while (got < CHUNK) {
+            if (current != id) return 0;
+            int n = r.read(in, got, CHUNK - got, AudioRecord.READ_NON_BLOCKING);
+            if (n < 0) return -1;
+            got += n;
+            if (n > 0) last = SystemClock.elapsedRealtime();
+            else if (SystemClock.elapsedRealtime() - last > FLAT_MS) return -1;
+            else SystemClock.sleep(10);
+        }
+        return got;
     }
 
     /**
@@ -151,13 +171,18 @@ final class Mic {
      * An input with no microphone behind it repeats one value. While a remote connects, that
      * value comes and goes, and each change is a loud click. 5 ms of it marks the whole piece.
      */
-    static boolean isDead(short[] s, int n) {
-        int run = 1, longest = 1;
+    static boolean clicks(short[] s, int n) {
+        int run = 1;
         for (int i = 1; i < n; i++) {
             run = s[i] == s[i - 1] ? run + 1 : 1;
-            if (run > longest) longest = run;
             if (run >= BLOCK && Math.abs(s[i]) > LOUD) return true;
         }
-        return longest == n;   // quiet repeats, such as zeros between words, are fine
+        return false;
+    }
+
+    /** One value from start to end, such as the zeros some microphones send in silence. */
+    static boolean isFlat(short[] s, int n) {
+        for (int i = 1; i < n; i++) if (s[i] != s[0]) return false;
+        return true;
     }
 }

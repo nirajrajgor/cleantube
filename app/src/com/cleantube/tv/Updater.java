@@ -129,6 +129,7 @@ final class Updater {
                 return;
             }
             confirm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            if (Build.VERSION.SDK_INT >= 31) prefs.edit().putInt("askedId", session).commit();
             set("confirm", 100, "");
             activity.startActivity(confirm);
             // Android closes the app it updates and never reopens it.
@@ -137,7 +138,9 @@ final class Updater {
             set("uptodate", 0, "");
         } else if (code == PackageInstaller.STATUS_FAILURE_ABORTED
                 && Build.VERSION.SDK_INT >= 31 && !canceledByUser(prefs, session)) {
-            // Android reports our own abandon() as a cancel. The user canceled nothing.
+            // The user canceled nothing. Android reports our own abandon() this way, and it may
+            // when it blocks an update that installs without a prompt. The next start asks.
+            if (session == prefs.getInt("sentId", -1)) set("available", 0, "");
         } else if (code == PackageInstaller.STATUS_FAILURE_ABORTED) {
             // Cancel means later: don't ask again until the next version.
             if (Build.VERSION.SDK_INT < 31) skip(sentVersion());
@@ -159,10 +162,12 @@ final class Updater {
 
     /**
      * Remembers a Cancel on Android's prompt as "not this version". Returns false when the
-     * session is not the saved one, because abandon() forgets a session before it ends it.
+     * session is not the saved one, because abandon() forgets a session before it ends it, or
+     * when no prompt was shown for it.
      */
     private static boolean canceledByUser(SharedPreferences prefs, int session) {
-        if (session < 0 || session != prefs.getInt("sentId", -1)) return false;
+        if (session < 0 || session != prefs.getInt("sentId", -1)
+                || session != prefs.getInt("askedId", -1)) return false;
         prefs.edit().putString("skipped", prefs.getString("sentVersion", ""))
                 .remove("sentId").commit();
         return true;
@@ -213,8 +218,6 @@ final class Updater {
             id = readyId;
             version = readyVersion;
             readyId = -1;
-            // If the next start still finds the old version, this did not work: ask then.
-            prefs.edit().putString("quietTried", version).commit();
         }
         try (PackageInstaller.Session s =
                      activity.getPackageManager().getPackageInstaller().openSession(id)) {
@@ -478,6 +481,9 @@ final class Updater {
                     readyVersion = version;
                 }
                 abandon(old);
+                // If the next start still finds the old version, ask then. Saved now and not
+                // when the user leaves: a TV that loses its power never reports that.
+                prefs.edit().putString("quietTried", version).commit();
                 set("ready", 0, "");
                 installReady();   // the user may have left during the download
             }

@@ -27,7 +27,9 @@ import java.util.concurrent.Executors;
 
 /**
  * Updates the app from the latest GitHub release. Android only installs an update
- * signed with the same key, and always asks the user to confirm on the TV.
+ * signed with the same key. Before Android 12 it always asks the user to confirm on the
+ * TV. From 12 on an app may update itself without asking, but installing closes the app,
+ * so the update waits until the user leaves CleanTube.
  */
 final class Updater {
 
@@ -43,6 +45,9 @@ final class Updater {
             "https://api.github.com/repos/nirajrajgor/cleantube/releases/latest";
     private static final String ACTION_STATUS = "com.cleantube.tv.INSTALL_STATUS";
 
+    // The Updater of the open app, for InstallResult. Only used on the main thread.
+    static Updater alive;
+
     private final Activity activity;
     private final Listener listener;
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
@@ -54,35 +59,21 @@ final class Updater {
     // Guarded by this.
     private String latest = "";
     private String apkUrl = "";
-    // idle, checking, uptodate, available, setup, downloading, confirm, failed
+    // idle, checking, uptodate, available, setup, downloading, ready, confirm, failed
     private String status = "idle";
     private int progress;
     private String error = "";
+    private boolean visible = true;      // CleanTube is on the screen
+    private int readyId = -1;            // downloaded session that waits for the user to leave
+    private String readyVersion = "";
+    private String sentVersion = "";     // version of the last session given to Android
+    private boolean askOnReturn;         // Android wanted a confirmation after the user had left
 
+    // Before Android 12 only. From 12 on the result goes to InstallResult.
     private final BroadcastReceiver receiver = new BroadcastReceiver() {
         @Override
         public void onReceive(Context c, Intent i) {
-            int code = i.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE);
-            if (code == PackageInstaller.STATUS_PENDING_USER_ACTION) {
-                Intent confirm = i.getParcelableExtra(Intent.EXTRA_INTENT);
-                if (confirm == null) {
-                    set("failed", 0, "The TV did not show the install prompt");
-                    return;
-                }
-                confirm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-                set("confirm", 100, "");
-                activity.startActivity(confirm);
-                // Android closes the app it updates and never reopens it.
-                Toast.makeText(activity, "After installing, open CleanTube again", Toast.LENGTH_LONG).show();
-            } else if (code == PackageInstaller.STATUS_SUCCESS) {
-                set("uptodate", 0, "");
-            } else if (code == PackageInstaller.STATUS_FAILURE_ABORTED) {
-                skip();   // Cancel means later: don't ask again until the next version
-                set("available", 0, "Install was canceled on the TV");
-            } else {
-                String msg = i.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE);
-                set("failed", 0, msg != null ? msg : "Install failed");
-            }
+            result(i);
         }
     };
 
@@ -94,23 +85,215 @@ final class Updater {
             v = activity.getPackageManager().getPackageInfo(activity.getPackageName(), 0).versionName;
         } catch (Exception ignored) {}
         installed = v;
-        prefs = activity.getSharedPreferences("update", Context.MODE_PRIVATE);
-        IntentFilter f = new IntentFilter(ACTION_STATUS);
-        if (Build.VERSION.SDK_INT >= 33) activity.registerReceiver(receiver, f, Context.RECEIVER_NOT_EXPORTED);
-        else activity.registerReceiver(receiver, f);
+        prefs = prefs(activity);
+        alive = this;
+        if (Build.VERSION.SDK_INT < 31) activity.registerReceiver(receiver, new IntentFilter(ACTION_STATUS));
+    }
+
+    private static SharedPreferences prefs(Context c) {
+        return c.getSharedPreferences("update", Context.MODE_PRIVATE);
     }
 
     void stop() {
+        if (alive == this) alive = null;   // a new activity may have started already
         try {
             activity.unregisterReceiver(receiver);
         } catch (Exception ignored) {}
         worker.shutdownNow();
+        int id;
+        synchronized (this) {
+            id = readyId;
+            readyId = -1;
+        }
+        abandon(id);
+    }
+
+    // ---------- What Android says about an install ----------
+
+    void result(Intent i) {
+        int code = i.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE);
+        int session = i.getIntExtra(PackageInstaller.EXTRA_SESSION_ID, -1);
+        if (code == PackageInstaller.STATUS_PENDING_USER_ACTION
+                && Build.VERSION.SDK_INT >= 31 && !isVisible()) {
+            // Android can still ask, e.g. within 30 seconds of the last update. Don't put
+            // its prompt over another app. Show it when the user comes back.
+            synchronized (this) {
+                askOnReturn = true;
+            }
+            abandon(session);
+            set("available", 0, "");
+        } else if (code == PackageInstaller.STATUS_PENDING_USER_ACTION) {
+            Intent confirm = i.getParcelableExtra(Intent.EXTRA_INTENT);
+            if (confirm == null) {
+                set("failed", 0, "The TV did not show the install prompt");
+                return;
+            }
+            confirm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            set("confirm", 100, "");
+            activity.startActivity(confirm);
+            // Android closes the app it updates and never reopens it.
+            Toast.makeText(activity, "After installing, open CleanTube again", Toast.LENGTH_LONG).show();
+        } else if (code == PackageInstaller.STATUS_SUCCESS) {
+            set("uptodate", 0, "");
+        } else if (code == PackageInstaller.STATUS_FAILURE_ABORTED
+                && Build.VERSION.SDK_INT >= 31 && !canceledByUser(prefs, session)) {
+            // Android reports our own abandon() as a cancel. The user canceled nothing.
+        } else if (code == PackageInstaller.STATUS_FAILURE_ABORTED) {
+            // Cancel means later: don't ask again until the next version.
+            if (Build.VERSION.SDK_INT < 31) skip(sentVersion());
+            set("available", 0, "Install was canceled on the TV");
+        } else {
+            String msg = i.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE);
+            set("failed", 0, msg != null ? msg : "Install failed");
+        }
+    }
+
+    /** Android 12 and up: a result that arrives when CleanTube is not running. */
+    static void resultWhileClosed(Context c, Intent i) {
+        int code = i.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE);
+        int session = i.getIntExtra(PackageInstaller.EXTRA_SESSION_ID, -1);
+        if (code == PackageInstaller.STATUS_FAILURE_ABORTED) canceledByUser(prefs(c), session);
+        // Nobody is there to answer a prompt. The next start downloads the update and asks.
+        else if (code == PackageInstaller.STATUS_PENDING_USER_ACTION) abandon(c, session);
+    }
+
+    /**
+     * Remembers a Cancel on Android's prompt as "not this version". Returns false when the
+     * session is not the saved one, because abandon() forgets a session before it ends it.
+     */
+    private static boolean canceledByUser(SharedPreferences prefs, int session) {
+        if (session < 0 || session != prefs.getInt("sentId", -1)) return false;
+        prefs.edit().putString("skipped", prefs.getString("sentVersion", ""))
+                .remove("sentId").commit();
+        return true;
+    }
+
+    // ---------- Updates without a prompt ----------
+
+    /** True when this update can install without asking. One try per version, then ask. */
+    private boolean quiet() {
+        return Build.VERSION.SDK_INT >= 31 && !latest().equals(prefs.getString("quietTried", ""));
+    }
+
+    private synchronized boolean isVisible() {
+        return visible;
+    }
+
+    private synchronized String sentVersion() {
+        return sentVersion.isEmpty() ? latest : sentVersion;
+    }
+
+    /** CleanTube is on the screen again. */
+    void entered() {
+        boolean ask;
+        synchronized (this) {
+            visible = true;
+            ask = askOnReturn;
+            askOnReturn = false;
+        }
+        // Back from the one-time setup, and Android did not close CleanTube for it: go on.
+        boolean setUp = status().equals("setup") && allowed()
+                && latest().equals(prefs.getString("pending", ""));
+        if (ask || setUp) install(setUp);
+    }
+
+    /** The user left CleanTube, so a waiting update can close it now. */
+    void left() {
+        synchronized (this) {
+            visible = false;
+        }
+        installReady();
+    }
+
+    private void installReady() {
+        int id;
+        String version;
+        synchronized (this) {
+            if (visible || readyId < 0) return;
+            id = readyId;
+            version = readyVersion;
+            readyId = -1;
+            // If the next start still finds the old version, this did not work: ask then.
+            prefs.edit().putString("quietTried", version).commit();
+        }
+        try (PackageInstaller.Session s =
+                     activity.getPackageManager().getPackageInstaller().openSession(id)) {
+            commit(s, id, version);
+        } catch (Exception e) {
+            abandon(id);
+            set("available", 0, "");
+        }
+    }
+
+    private void commit(PackageInstaller.Session s, int id, String version) {
+        synchronized (this) {
+            sentVersion = version;
+        }
+        int flags = PendingIntent.FLAG_UPDATE_CURRENT;
+        Intent result = new Intent(ACTION_STATUS).setPackage(activity.getPackageName());
+        if (Build.VERSION.SDK_INT >= 31) {
+            flags |= PendingIntent.FLAG_MUTABLE;   // Android fills in the result
+            result = new Intent(activity, InstallResult.class);
+            // Written to disk first: Android may close CleanTube before the result comes.
+            prefs.edit().putInt("sentId", id).putString("sentVersion", version)
+                    .putLong("sentAt", System.currentTimeMillis()).commit();
+        }
+        s.commit(PendingIntent.getBroadcast(activity, id, result, flags).getIntentSender());
+    }
+
+    /**
+     * Gives up the waiting update when the latest release is no longer that version, or its
+     * APK was taken down.
+     * Returns true when it did.
+     */
+    private boolean dropOutdated() {
+        int id;
+        synchronized (this) {
+            if (readyId < 0 || (readyVersion.equals(latest) && !apkUrl.isEmpty())) return false;
+            id = readyId;
+            readyId = -1;
+        }
+        abandon(id);
+        return true;
+    }
+
+    /**
+     * Removes updates that stayed behind: ones that waited when Android closed CleanTube, and
+     * ones Android refused after the user had left. A recent one may still be installing.
+     */
+    private void dropLeftovers() {
+        if (Build.VERSION.SDK_INT < 31) return;   // nothing waits there
+        try {
+            // Android gives no usable time for a session it is installing, so use our own.
+            // Below 0 the clock was set back: treat it as old, or it could stay forever.
+            long age = System.currentTimeMillis() - prefs.getLong("sentAt", 0);
+            int recent = age >= 0 && age < 60 * 1000L ? prefs.getInt("sentId", -1) : -1;
+            for (PackageInstaller.SessionInfo s
+                    : activity.getPackageManager().getPackageInstaller().getMySessions()) {
+                if (s.getSessionId() != recent) abandon(s.getSessionId());
+            }
+        } catch (Exception ignored) {}
+    }
+
+    private void abandon(int id) {
+        abandon(activity, id);
+    }
+
+    private static void abandon(Context c, int id) {
+        if (id < 0) return;
+        // Forget it first, so the cancel Android reports for it is not taken for the user's.
+        SharedPreferences prefs = prefs(c);
+        if (id == prefs.getInt("sentId", -1)) prefs.edit().remove("sentId").commit();
+        try {
+            c.getPackageManager().getPackageInstaller().abandonSession(id);
+        } catch (Exception ignored) {}
     }
 
     synchronized JSONObject state() {
         try {
             return new JSONObject().put("installed", installed).put("latest", latest)
-                    .put("status", status).put("progress", progress).put("error", error);
+                    .put("status", status).put("progress", progress).put("error", error)
+                    .put("quiet", quiet());
         } catch (JSONException e) {
             return new JSONObject();
         }
@@ -122,7 +305,11 @@ final class Updater {
 
     /** The user chose Later: no automatic prompt again until the next version. */
     void skip() {
-        prefs.edit().putString("skipped", latest()).apply();
+        skip(latest());
+    }
+
+    private void skip(String version) {
+        prefs.edit().putString("skipped", version).apply();
         if (status().equals("setup")) set("available", 0, "");
     }
 
@@ -157,12 +344,14 @@ final class Updater {
 
     /**
      * Asks GitHub for the latest release. Runs in the background.
-     * auto: on app start. A new version then goes straight to Android's install prompt,
-     * unless the user skipped it. The phone's "Check now" only reports.
+     * auto: on app start. A new version is then downloaded, and installs when the user leaves
+     * or goes straight to Android's install prompt, unless the user skipped it. The phone's
+     * "Check now" only reports, or replaces a waiting update with a newer one.
      */
     void check(final boolean auto) {
         if (!start("checking")) return;
         worker.execute(() -> {
+            if (auto) dropLeftovers();
             try {
                 HttpURLConnection c = open(LATEST);
                 c.setRequestProperty("Accept", "application/vnd.github+json");
@@ -183,12 +372,16 @@ final class Updater {
                     latest = tag;
                     apkUrl = url;
                 }
+                boolean replace = dropOutdated();
                 boolean resume = tag.equals(prefs.getString("pending", "")) && allowed();
-                if (newer && (resume || (auto && !tag.equals(prefs.getString("skipped", ""))))) {
+                boolean skipped = tag.equals(prefs.getString("skipped", ""));
+                if (newer && (resume || ((auto || replace) && !skipped))) {
                     synchronized (this) {
                         status = "idle";   // not busy, so install() goes ahead
                     }
                     install(resume);
+                } else if (isReady()) {
+                    set("ready", 0, "");
                 } else {
                     set(newer ? "available" : "uptodate", 0, "");
                 }
@@ -198,17 +391,22 @@ final class Updater {
         });
     }
 
-    /** Downloads the update and hands it to Android, which asks the user on the TV. */
+    /** Downloads the update and hands it to Android, now or when the user leaves. */
     void install() {
         install(false);
     }
 
     /** setupSeen: the user already read the one-time setup steps. */
     void install(boolean setupSeen) {
-        final String url;
+        final String url, version;
         synchronized (this) {
             if (busy() || apkUrl.isEmpty() || compare(latest, installed) <= 0) return;
             url = apkUrl;
+            version = latest;
+        }
+        if (isReady()) {   // already downloaded
+            set("ready", 0, "");
+            return;
         }
         prefs.edit().remove("pending").apply();
         if (!allowed()) {
@@ -228,16 +426,22 @@ final class Updater {
                 prefs.edit().remove("pending").apply();
             }
         }
-        if (start("downloading")) worker.execute(() -> download(url));
+        if (start("downloading")) worker.execute(() -> download(url, version));
+    }
+
+    private synchronized boolean isReady() {
+        return readyId >= 0 && readyVersion.equals(latest);
     }
 
     private boolean allowed() {
         return Build.VERSION.SDK_INT < 26 || activity.getPackageManager().canRequestPackageInstalls();
     }
 
-    private void download(String url) {
+    private void download(String url, String version) {
         PackageInstaller pi = activity.getPackageManager().getPackageInstaller();
         int id = -1;
+        // Not when Android has to ask for installs from CleanTube first: that needs the screen.
+        boolean quiet = quiet() && allowed();
         try {
             HttpURLConnection c = open(url);
             if (c.getResponseCode() != 200) throw new IOException("Download failed");
@@ -245,6 +449,7 @@ final class Updater {
             PackageInstaller.SessionParams p =
                     new PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL);
             p.setAppPackageName(activity.getPackageName());
+            if (quiet) p.setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED);
             id = pi.createSession(p);
             try (PackageInstaller.Session s = pi.openSession(id)) {
                 try (InputStream in = c.getInputStream();
@@ -263,18 +468,21 @@ final class Updater {
                     }
                     s.fsync(out);
                 }
-                int flags = PendingIntent.FLAG_UPDATE_CURRENT;
-                if (Build.VERSION.SDK_INT >= 31) flags |= PendingIntent.FLAG_MUTABLE;   // Android fills in the result
-                Intent result = new Intent(ACTION_STATUS).setPackage(activity.getPackageName());
-                PendingIntent pending = PendingIntent.getBroadcast(activity, id, result, flags);
-                s.commit(pending.getIntentSender());
+                if (!quiet) commit(s, id, version);
+            }
+            if (quiet) {
+                int old;
+                synchronized (this) {
+                    old = readyId;
+                    readyId = id;
+                    readyVersion = version;
+                }
+                abandon(old);
+                set("ready", 0, "");
+                installReady();   // the user may have left during the download
             }
         } catch (Exception e) {
-            if (id >= 0) {
-                try {
-                    pi.abandonSession(id);
-                } catch (Exception ignored) {}
-            }
+            abandon(id);
             set("failed", 0, "Download failed, try again");
         }
     }

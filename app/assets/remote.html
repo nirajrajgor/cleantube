@@ -463,6 +463,7 @@ function renderHistory(){
 // What you still have to do at the TV, for the statuses that wait on you.
 var STEPS={
   setup:['Choose "Set up" on the TV.','Turn on CleanTube, then press Back.','Press Install.','CleanTube closes. Open it again.'],
+  setupQuiet:['Choose "Set up" on the TV.','Turn on CleanTube, then press Back.','If CleanTube closed, open it again.','The update installs when you leave CleanTube.'],
   confirm:['Press Install with the TV remote.','CleanTube closes. Open it again.']
 };
 function renderUpdate(){
@@ -476,10 +477,11 @@ function renderUpdate(){
     available:['arrow','up','Version '+l+' is available','This TV has '+u.installed],
     setup:['tv','up','One-time setup on the TV','Android asks once, before the first update'],
     downloading:['arrow','up','Updating to '+l,'Downloading on the TV, '+u.progress+'%'],
+    ready:['check','ok','Version '+l+' is ready','It installs when you leave CleanTube'],
     confirm:['tv','up','Finish on the TV',l+' is downloaded'],
     failed:['x','up','Something went wrong',have]
   }[s]||['gear','','CleanTube',have];
-  var steps=STEPS[s]||[];
+  var steps=STEPS[s==='setup'&&u.quiet?'setupQuiet':s]||[];
   $('upIc').className='ic '+v[1];$('upIc').innerHTML=icon(v[0]);
   $('upT').textContent=v[2];$('upSub').textContent=v[3];
   $('upCard').classList.toggle('todo',steps.length>0);
@@ -492,7 +494,7 @@ function renderUpdate(){
   $('upCheck').hidden=s==='available'||s==='downloading'||retry;
   $('upCheck').disabled=s==='checking';
   $('upCheck').textContent=s==='failed'?'Try again':steps.length?'Check again':'Check for updates';
-  var hint=u.error||(s==='available'?'You confirm once with the TV remote.':'');
+  var hint=u.error||(s==='available'?(u.quiet?'It installs when you leave CleanTube.':'You confirm once with the TV remote.'):'');
   $('upHint').textContent=hint;$('upHint').hidden=!hint;
   $('upHint').classList.toggle('err',!!u.error);
   // A dot on the Settings tab while an update waits for you.

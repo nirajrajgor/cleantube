@@ -6,8 +6,8 @@ An ad-free YouTube app for Android TV, Google TV, Fire TV and Firestick.
 
 ## Why CleanTube
 
-- **Tiny.** The APK is under 80 KB.
-- **Three permissions.** Internet, the microphone for voice search, and installing its own updates.
+- **Tiny.** The APK is under 90 KB.
+- **Few permissions.** Internet, the microphone and audio settings for voice search, and installing its own updates.
 - **No tracking.** No analytics and no third-party libraries. It only connects to YouTube, Google, and GitHub for updates.
 
 ## What it does
@@ -94,9 +94,12 @@ The agent finds the TV, installs the app and opens it. If it can't find the TV, 
 
 ### Updating
 
-When a new version is out, CleanTube shows Android's install prompt when it opens. Press Install, then open CleanTube again. The phone remote's Settings tab can also check and install.
+CleanTube looks for a new version when it opens. The phone remote's Settings tab can also check and install.
 
-The first time, Android asks once to allow installs from CleanTube. Turn it on, press Back, then press Install.
+- **Android 12 or newer.** The update downloads while you watch and installs when you leave CleanTube. If Android still asks, the prompt shows the next time you open it.
+- **Older versions, including Fire OS 8 and below.** Android shows an install prompt with Cancel selected. Move to Install and press OK, then open CleanTube again.
+
+The first time, Android asks once to allow installs from CleanTube. Turn it on, then press Back.
 
 Version 1.0 can't update itself. Install the newest version over it. Your settings are kept.
 
@@ -105,7 +108,7 @@ Version 1.0 can't update itself. Install the newest version over it. Your settin
 - **Does it work on Firestick?** Yes, on Fire OS models. Vega OS models can't run Android apps.
 - **Does it need root?** No. It installs like any sideloaded APK.
 - **Do I need to sign in?** No. Signing in is optional and carries some account risk.
-- **Is it safe?** It is open source, uses three permissions and has no tracking.
+- **Is it safe?** It is open source, uses few permissions and has no tracking.
 
 ## Known limitations
 

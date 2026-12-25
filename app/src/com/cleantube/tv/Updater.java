@@ -22,6 +22,7 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
+import java.util.UUID;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -44,6 +45,10 @@ final class Updater {
     private static final String LATEST =
             "https://api.github.com/repos/nirajrajgor/cleantube/releases/latest";
     private static final String ACTION_STATUS = "com.cleantube.tv.INSTALL_STATUS";
+
+    // Before Android 12 any app on the TV can send ACTION_STATUS. Only Android's answers to our
+    // own installs carry this key.
+    private static final String KEY = UUID.randomUUID().toString();
 
     // The Updater of the open app, for InstallResult. Only used on the main thread.
     static Updater alive;
@@ -73,7 +78,7 @@ final class Updater {
     private final BroadcastReceiver receiver = new BroadcastReceiver() {
         @Override
         public void onReceive(Context c, Intent i) {
-            result(i);
+            if (KEY.equals(i.getStringExtra("key"))) result(i);
         }
     };
 
@@ -233,7 +238,8 @@ final class Updater {
             sentVersion = version;
         }
         int flags = PendingIntent.FLAG_UPDATE_CURRENT;
-        Intent result = new Intent(ACTION_STATUS).setPackage(activity.getPackageName());
+        Intent result = new Intent(ACTION_STATUS).setPackage(activity.getPackageName())
+                .putExtra("key", KEY);
         if (Build.VERSION.SDK_INT >= 31) {
             flags |= PendingIntent.FLAG_MUTABLE;   // Android fills in the result
             result = new Intent(activity, InstallResult.class);
@@ -267,15 +273,31 @@ final class Updater {
     private void dropLeftovers() {
         if (Build.VERSION.SDK_INT < 31) return;   // nothing waits there
         try {
-            // Android gives no usable time for a session it is installing, so use our own.
-            // Below 0 the clock was set back: treat it as old, or it could stay forever.
-            long age = System.currentTimeMillis() - prefs.getLong("sentAt", 0);
-            int recent = age >= 0 && age < 60 * 1000L ? prefs.getInt("sentId", -1) : -1;
+            int recent = recentlySent();
             for (PackageInstaller.SessionInfo s
                     : activity.getPackageManager().getPackageInstaller().getMySessions()) {
                 if (s.getSessionId() != recent) abandon(s.getSessionId());
             }
         } catch (Exception ignored) {}
+    }
+
+    /** The session given to Android in the last minute, or -1. */
+    private int recentlySent() {
+        // Android gives no usable time for a session it is installing, so use our own.
+        // Below 0 the clock was set back: treat it as old, or it could stay forever.
+        long age = System.currentTimeMillis() - prefs.getLong("sentAt", 0);
+        return age >= 0 && age < 60 * 1000L ? prefs.getInt("sentId", -1) : -1;
+    }
+
+    /**
+     * True while Android installs this version without a prompt, for a user who left and came
+     * straight back. Installing it again would only show a prompt that closes by itself.
+     */
+    private boolean installing(String version) {
+        if (Build.VERSION.SDK_INT < 31 || !version.equals(prefs.getString("sentVersion", ""))) return false;
+        int id = recentlySent();
+        return id >= 0 && id != prefs.getInt("askedId", -1)
+                && activity.getPackageManager().getPackageInstaller().getSessionInfo(id) != null;
     }
 
     private void abandon(int id) {
@@ -378,7 +400,9 @@ final class Updater {
                 boolean replace = dropOutdated();
                 boolean resume = tag.equals(prefs.getString("pending", "")) && allowed();
                 boolean skipped = tag.equals(prefs.getString("skipped", ""));
-                if (newer && (resume || ((auto || replace) && !skipped))) {
+                if (newer && installing(tag)) {
+                    set("ready", 0, "");
+                } else if (newer && (resume || ((auto || replace) && !skipped))) {
                     synchronized (this) {
                         status = "idle";   // not busy, so install() goes ahead
                     }

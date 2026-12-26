@@ -186,7 +186,7 @@ public class MainActivity extends Activity implements PhoneRemote.Player, Update
                             + "3. Press Install\n"
                             + "4. CleanTube closes. Open it again.\n\n"
                             + "Later updates only need steps 3 and 4."))
-                    .setPositiveButton("Set up", (x, w) -> u.install(version.equals(u.latest())))
+                    .setPositiveButton("Set up", (x, w) -> u.install(true, version))
                     .setNegativeButton("Later", (x, w) -> u.skip(version))
                     .setOnCancelListener(x -> u.skip(version))
                     .setOnDismissListener(x -> {

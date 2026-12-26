@@ -81,6 +81,7 @@ final class Updater {
     private String readyVersion = "";
     private String sentVersion = "";     // version of the last session given to Android
     private String askVersion = "";      // Android wanted a confirmation after the user had left
+    private String canceled = "";        // the user said no to this version since the last install()
     private boolean checkedBetas;        // the last check looked at betas too
 
     // Before Android 12 only. From 12 on the result goes to InstallResult.
@@ -169,7 +170,7 @@ final class Updater {
             // Our own abandon() before Android 12, not the user.
         } else if (code == PackageInstaller.STATUS_FAILURE_ABORTED) {
             // Cancel means later: don't ask again until the next version.
-            if (Build.VERSION.SDK_INT < 31) skip(sentVersion());
+            skip(Build.VERSION.SDK_INT < 31 ? sentVersion() : prefs.getString("sentVersion", ""));
             set("available", 0, "Install was canceled on the TV");
         } else {
             String msg = i.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE);
@@ -217,16 +218,18 @@ final class Updater {
     /** CleanTube is on the screen again. */
     void entered() {
         boolean ask;
+        String version;
         synchronized (this) {
             visible = true;
             // Not when the user has turned betas on or off since: that is another version.
-            ask = !askVersion.isEmpty() && askVersion.equals(latest);
+            version = latest;
+            ask = !askVersion.isEmpty() && askVersion.equals(version);
             askVersion = "";
         }
         // Back from the one-time setup, and Android did not close CleanTube for it: go on.
         boolean setUp = status().equals("setup") && allowed()
-                && latest().equals(prefs.getString("pending", ""));
-        if (ask || setUp) install(setUp);
+                && version.equals(prefs.getString("pending", ""));
+        if (ask || setUp) install(setUp, version);
     }
 
     /** The user left CleanTube, so a waiting update can close it now. */
@@ -372,8 +375,12 @@ final class Updater {
         // It never got its try without a prompt, so it keeps that for when betas are on again.
         if (drop && dropOutdated()) prefs.edit().remove("quietTried").commit();
         // Behind a check or download that is still running with the old choice.
+        run(() -> check(false));
+    }
+
+    private void run(Runnable work) {
         try {
-            worker.execute(() -> check(false));
+            worker.execute(work);
         } catch (RejectedExecutionException ignored) {}   // CleanTube is closing
     }
 
@@ -391,6 +398,16 @@ final class Updater {
     /** The user chose Later or Cancel: no automatic prompt again until the next version. */
     void skip(String version) {
         addSkipped(prefs, version);
+        // The phone may have downloaded the same version again while the question was open.
+        int id = -1;
+        synchronized (this) {
+            canceled = version;
+            if (readyId >= 0 && readyVersion.equals(version)) {
+                id = readyId;
+                readyId = -1;
+            }
+        }
+        abandon(id);
         if (status().equals("setup") && version.equals(latest())) set("available", 0, "");
     }
 
@@ -436,7 +453,7 @@ final class Updater {
      */
     void check(final boolean auto) {
         if (!start("checking")) return;
-        worker.execute(() -> {
+        run(() -> {
             if (auto) dropLeftovers();
             try {
                 boolean betas = beta();
@@ -486,7 +503,7 @@ final class Updater {
                     synchronized (this) {
                         status = "idle";   // not busy, so install() goes ahead
                     }
-                    install(resume);
+                    install(resume, tag);
                 } else if (isReady()) {
                     set("ready", 0, "");
                 } else {
@@ -517,8 +534,9 @@ final class Updater {
         JSONObject best = null;
         for (int i = 0; i < releases.length(); i++) {
             JSONObject r = releases.optJSONObject(i);
-            if (r == null || r.optBoolean("draft") || apk(r).isEmpty()
-                    || !version(r).matches("\\d+(\\.\\d+)*")) continue;
+            if (r == null || r.optBoolean("draft") || apk(r).isEmpty() || version(r).isEmpty()) continue;
+            // An odd tag must not make a beta win. Full releases take any tag, as in LATEST.
+            if (r.optBoolean("prerelease") && !version(r).matches("\\d+(\\.\\d+)*")) continue;
             if (best == null || compare(version(r), version(best)) > 0) best = r;
         }
         if (best == null) throw new IOException("No release");
@@ -532,15 +550,20 @@ final class Updater {
 
     /** Downloads the update and hands it to Android, now or when the user leaves. */
     void install() {
-        install(false);
+        install(false, latest());
     }
 
-    /** setupSeen: the user already read the one-time setup steps. */
-    void install(boolean setupSeen) {
+    /**
+     * Does nothing when another version was selected since the caller looked.
+     * setupSeen: the user already read the one-time setup steps.
+     */
+    void install(boolean setupSeen, String expected) {
         final String url, version;
         final boolean isBeta;
         synchronized (this) {
-            if (busy() || apkUrl.isEmpty() || compare(latest, installed) <= 0) return;
+            if (busy() || apkUrl.isEmpty() || compare(latest, installed) <= 0
+                    || !latest.equals(expected)) return;
+            canceled = "";
             url = apkUrl;
             version = latest;
             isBeta = latestBeta;
@@ -557,7 +580,7 @@ final class Updater {
                 return;
             }
             try {
-                prefs.edit().putString("pending", latest()).commit();   // before Android closes the app
+                prefs.edit().putString("pending", version).commit();   // before Android closes the app
                 activity.startActivity(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
                         Uri.parse("package:" + activity.getPackageName())));
                 set("setup", 0, "");
@@ -567,7 +590,11 @@ final class Updater {
                 prefs.edit().remove("pending").apply();
             }
         }
-        if (start("downloading")) worker.execute(() -> download(url, version, isBeta));
+        if (start("downloading")) run(() -> download(url, version, isBeta));
+    }
+
+    private synchronized boolean isCanceled(String version) {
+        return version.equals(canceled);
     }
 
     private synchronized boolean isReady() {
@@ -624,6 +651,11 @@ final class Updater {
                     check(false);
                     return;
                 }
+                if (isCanceled(version)) {   // canceled during the download
+                    abandon(id);
+                    set("available", 0, "");
+                    return;
+                }
                 if (isBeta) prefs.edit().putString("sentBeta", version).commit();
                 if (!quiet) commit(s, id, version);
             }
@@ -635,6 +667,11 @@ final class Updater {
                     readyVersion = version;
                 }
                 abandon(old);
+                if (isCanceled(version)) {   // in this very moment
+                    skip(version);
+                    set("available", 0, "");
+                    return;
+                }
                 // If the next start still finds the old version, ask then. Saved now and not
                 // when the user leaves: a TV that loses its power never reports that.
                 prefs.edit().putString("quietTried", version).commit();

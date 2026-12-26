@@ -172,10 +172,11 @@ public class MainActivity extends Activity implements PhoneRemote.Player, Update
     }
 
     @Override
-    public void explainSetup(Updater u) {
+    public void explainSetup(Updater u, String version) {
         runOnUiThread(() -> {
+            if (isFinishing() || isDestroyed()) return;   // a slow check can end after Back
             AlertDialog d = new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
-                    .setTitle("CleanTube " + u.latest() + " is ready")
+                    .setTitle("CleanTube " + version + " is ready")
                     .setMessage("Before the first update, Android needs a one-time OK:\n\n"
                             + "1. On the next screen, turn on CleanTube\n"
                             + (Build.VERSION.SDK_INT >= 31
@@ -185,9 +186,9 @@ public class MainActivity extends Activity implements PhoneRemote.Player, Update
                             + "3. Press Install\n"
                             + "4. CleanTube closes. Open it again.\n\n"
                             + "Later updates only need steps 3 and 4."))
-                    .setPositiveButton("Set up", (x, w) -> u.install(true))
-                    .setNegativeButton("Later", (x, w) -> u.skip())
-                    .setOnCancelListener(x -> u.skip())
+                    .setPositiveButton("Set up", (x, w) -> u.install(version.equals(u.latest())))
+                    .setNegativeButton("Later", (x, w) -> u.skip(version))
+                    .setOnCancelListener(x -> u.skip(version))
                     .setOnDismissListener(x -> {
                         if (web != null) web.requestFocus();
                     })

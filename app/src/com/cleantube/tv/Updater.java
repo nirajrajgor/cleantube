@@ -25,6 +25,7 @@ import java.net.URL;
 import java.util.UUID;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.RejectedExecutionException;
 
 /**
  * Updates the app from the latest GitHub release. Android only installs an update
@@ -39,7 +40,7 @@ final class Updater {
         void updateChanged(Updater u);
 
         /** Installs from CleanTube are not allowed yet: explain the one-time step on the TV. */
-        void explainSetup(Updater u);
+        void explainSetup(Updater u, String version);
     }
 
     private static final String LATEST =
@@ -79,7 +80,8 @@ final class Updater {
     private int readyId = -1;            // downloaded session that waits for the user to leave
     private String readyVersion = "";
     private String sentVersion = "";     // version of the last session given to Android
-    private boolean askOnReturn;         // Android wanted a confirmation after the user had left
+    private String askVersion = "";      // Android wanted a confirmation after the user had left
+    private boolean checkedBetas;        // the last check looked at betas too
 
     // Before Android 12 only. From 12 on the result goes to InstallResult.
     private final BroadcastReceiver receiver = new BroadcastReceiver() {
@@ -103,6 +105,7 @@ final class Updater {
         } catch (Exception ignored) {}
         installed = v;
         prefs = prefs(activity);
+        if (v.equals(prefs.getString("sentBeta", ""))) markBeta(v);   // that beta is installed now
         String saved = prefs.getString("key", "");
         key = saved.isEmpty() ? UUID.randomUUID().toString() : saved;
         if (saved.isEmpty()) prefs.edit().putString("key", key).commit();
@@ -138,7 +141,7 @@ final class Updater {
             // 30 seconds of the last update. Don't put the prompt over another app, and from
             // Android 10 on that is blocked. Show it when the user comes back.
             synchronized (this) {
-                askOnReturn = true;
+                askVersion = sentVersion();
             }
             abandon(session);
             set("available", 0, "");
@@ -191,8 +194,8 @@ final class Updater {
     private static boolean canceledByUser(SharedPreferences prefs, int session) {
         if (session < 0 || session != prefs.getInt("sentId", -1)
                 || session != prefs.getInt("askedId", -1)) return false;
-        prefs.edit().putString("skipped", prefs.getString("sentVersion", ""))
-                .remove("sentId").commit();
+        addSkipped(prefs, prefs.getString("sentVersion", ""));
+        prefs.edit().remove("sentId").commit();
         return true;
     }
 
@@ -216,8 +219,9 @@ final class Updater {
         boolean ask;
         synchronized (this) {
             visible = true;
-            ask = askOnReturn;
-            askOnReturn = false;
+            // Not when the user has turned betas on or off since: that is another version.
+            ask = !askVersion.isEmpty() && askVersion.equals(latest);
+            askVersion = "";
         }
         // Back from the one-time setup, and Android did not close CleanTube for it: go on.
         boolean setUp = status().equals("setup") && allowed()
@@ -354,10 +358,10 @@ final class Updater {
 
     /** The "Get beta updates" switch. Turning it off gives up a beta that is not installed yet. */
     void setBeta(boolean on) {
-        if (on == beta()) return;
-        prefs.edit().putBoolean("beta", on).commit();
         boolean drop;
-        synchronized (this) {
+        synchronized (this) {   // so a check can't slip in a result for the old choice
+            if (on == beta()) return;
+            prefs.edit().putBoolean("beta", on).commit();
             drop = !on && latestBeta;
             if (drop) {
                 latest = "";
@@ -368,17 +372,26 @@ final class Updater {
         // It never got its try without a prompt, so it keeps that for when betas are on again.
         if (drop && dropOutdated()) prefs.edit().remove("quietTried").commit();
         // Behind a check or download that is still running with the old choice.
-        worker.execute(() -> check(false));
+        try {
+            worker.execute(() -> check(false));
+        } catch (RejectedExecutionException ignored) {}   // CleanTube is closing
     }
 
-    /** The user chose Later: no automatic prompt again until the next version. */
-    void skip() {
-        skip(latest());
+    // Every version the user said no to, with spaces between. A no to a beta must not undo an
+    // earlier no to the full version. 1.10 saved a single version here, which reads the same.
+    private static boolean isSkipped(SharedPreferences prefs, String version) {
+        return (" " + prefs.getString("skipped", "") + " ").contains(" " + version + " ");
     }
 
-    private void skip(String version) {
-        prefs.edit().putString("skipped", version).apply();
-        if (status().equals("setup")) set("available", 0, "");
+    private static synchronized void addSkipped(SharedPreferences prefs, String version) {
+        if (version.isEmpty() || isSkipped(prefs, version)) return;
+        prefs.edit().putString("skipped", (prefs.getString("skipped", "") + " " + version).trim()).commit();
+    }
+
+    /** The user chose Later or Cancel: no automatic prompt again until the next version. */
+    void skip(String version) {
+        addSkipped(prefs, version);
+        if (status().equals("setup") && version.equals(latest())) set("available", 0, "");
     }
 
     private synchronized String status() {
@@ -437,17 +450,33 @@ final class Updater {
                 }
                 String tag = version(r), url = apk(r);
                 boolean isBeta = r.optBoolean("prerelease");
+                if (tag.isEmpty() || (isBeta && !betas)) throw new IOException("Not a full release");
                 // A beta that worked can become the full release without a new number.
                 if (tag.equals(installed)) markBeta(isBeta ? tag : "");
+                if (worker.isShutdown()) return;   // CleanTube was closed meanwhile
+                boolean switched, stale;
                 boolean newer = !url.isEmpty() && compare(tag, installed) > 0;
                 synchronized (this) {
-                    latest = tag;
-                    apkUrl = url;
-                    latestBeta = isBeta;
+                    stale = betas != beta();
+                    switched = betas != checkedBetas;
+                    if (!stale) {
+                        checkedBetas = betas;
+                        latest = tag;
+                        apkUrl = url;
+                        latestBeta = isBeta;
+                    }
                 }
-                boolean replace = dropOutdated();
+                if (stale) {   // the switch changed during this check, and its own check comes next
+                    set("idle", 0, "");
+                    return;
+                }
+                // Turning betas on or off only offers what is new there. The next start gets it.
+                boolean dropped = dropOutdated();
+                // It never got its try without a prompt, so it keeps that in case it comes back.
+                if (dropped) prefs.edit().remove("quietTried").commit();
+                boolean replace = dropped && !switched;
                 boolean resume = tag.equals(prefs.getString("pending", "")) && allowed();
-                boolean skipped = tag.equals(prefs.getString("skipped", ""))
+                boolean skipped = isSkipped(prefs, tag)
                         || (unknownSourcesOff() && tag.equals(prefs.getString("blocked", "")));
                 if ("confirm".equals(status())) {
                     // Android's prompt for the last install opened during this check.
@@ -488,16 +517,17 @@ final class Updater {
         JSONObject best = null;
         for (int i = 0; i < releases.length(); i++) {
             JSONObject r = releases.optJSONObject(i);
-            if (r == null || r.optBoolean("draft") || apk(r).isEmpty()) continue;
+            if (r == null || r.optBoolean("draft") || apk(r).isEmpty()
+                    || !version(r).matches("\\d+(\\.\\d+)*")) continue;
             if (best == null || compare(version(r), version(best)) > 0) best = r;
         }
         if (best == null) throw new IOException("No release");
         return best;
     }
 
-    /** Remembers which version is a beta, so the phone can say so once it is installed. */
+    /** Remembers that the installed version is a beta, so the phone can say so. */
     private void markBeta(String version) {
-        prefs.edit().putString("betaVersion", version).commit();
+        prefs.edit().putString("betaVersion", version).remove("sentBeta").commit();
     }
 
     /** Downloads the update and hands it to Android, now or when the user leaves. */
@@ -523,7 +553,7 @@ final class Updater {
         if (!allowed()) {
             if (!setupSeen) {
                 set("setup", 0, "");
-                listener.explainSetup(this);
+                listener.explainSetup(this, version);
                 return;
             }
             try {
@@ -594,7 +624,7 @@ final class Updater {
                     check(false);
                     return;
                 }
-                if (isBeta) markBeta(version);
+                if (isBeta) prefs.edit().putString("sentBeta", version).commit();
                 if (!quiet) commit(s, id, version);
             }
             if (quiet) {

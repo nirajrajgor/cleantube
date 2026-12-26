@@ -777,6 +777,7 @@ public class MainActivity extends Activity implements PhoneRemote.Player, Update
         if (code == MIC_REQUEST && micAsked != 0) {
             int id = micAsked;
             micAsked = 0;
+            stopped = false;   // before Android 12 the answer comes before onStart()
             if (results.length > 0 && results[0] == PackageManager.PERMISSION_GRANTED) startMic(id);
             else micCall("failed(" + id + ",'NotAllowedError')");
         }

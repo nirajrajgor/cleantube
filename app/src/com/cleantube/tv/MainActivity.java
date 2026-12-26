@@ -47,6 +47,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.UUID;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -65,6 +66,10 @@ public class MainActivity extends Activity implements PhoneRemote.Player, Update
     String script;
     String userAgent;
     PermissionRequest pendingMic;
+    Mic mic;
+    final String micKey = UUID.randomUUID().toString();   // only our script on the page knows it
+    private boolean stopped;   // not on the screen, so nothing may start recording
+    int micAsked;          // recording that waits for Android's microphone question, 0 for none
     /** True once YouTube's TV page has loaded (not offline/error/loading). */
     volatile boolean pageReady;
     PhoneRemote remote;
@@ -83,7 +88,7 @@ public class MainActivity extends Activity implements PhoneRemote.Player, Update
         super.onCreate(state);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN);
 
-        script = readAsset("inject.js");
+        script = readAsset("inject.js").replace("@MIC_KEY@", micKey);
         userAgent = buildUserAgent();
         Matcher chrome = Pattern.compile("Chrome/(\\d+)").matcher(WebSettings.getDefaultUserAgent(this));
         if (chrome.find()) webViewVersion = chrome.group(1);
@@ -125,6 +130,27 @@ public class MainActivity extends Activity implements PhoneRemote.Player, Update
         cookies.setAcceptCookie(true);
         cookies.setAcceptThirdPartyCookies(web, true);
 
+        mic = new Mic(getApplicationContext(), new Mic.Listener() {
+            @Override
+            public void started(int id) {
+                runOnUiThread(() -> micCall("started(" + id + ")"));
+            }
+
+            @Override
+            public void ready(int id) {
+                runOnUiThread(() -> micCall("ready(" + id + ")"));
+            }
+
+            @Override
+            public void sound(int id, String pcm) {
+                runOnUiThread(() -> micCall("sound(" + id + ",'" + pcm + "')"));
+            }
+
+            @Override
+            public void failed(int id) {
+                runOnUiThread(() -> micCall("failed(" + id + ",'NotReadableError')"));
+            }
+        });
         web.addJavascriptInterface(new Bridge(this), "CleanTubeNative");
         web.setWebViewClient(new Client(this));
         web.setWebChromeClient(new Chrome(this));
@@ -152,10 +178,13 @@ public class MainActivity extends Activity implements PhoneRemote.Player, Update
                     .setTitle("CleanTube " + u.latest() + " is ready")
                     .setMessage("Before the first update, Android needs a one-time OK:\n\n"
                             + "1. On the next screen, turn on CleanTube\n"
-                            + "2. Press Back\n"
+                            + (Build.VERSION.SDK_INT >= 31
+                            ? "2. Press Back. If CleanTube closed, open it again.\n\n"
+                            + "The update installs when you leave CleanTube. Later updates need no steps."
+                            : "2. Press Back\n"
                             + "3. Press Install\n"
                             + "4. CleanTube closes. Open it again.\n\n"
-                            + "Later updates only need steps 3 and 4.")
+                            + "Later updates only need steps 3 and 4."))
                     .setPositiveButton("Set up", (x, w) -> u.install(true))
                     .setNegativeButton("Later", (x, w) -> u.skip())
                     .setOnCancelListener(x -> u.skip())
@@ -301,9 +330,29 @@ public class MainActivity extends Activity implements PhoneRemote.Player, Update
     protected void onPause() {
         super.onPause();
         if (remote != null) remote.onAppPaused();
-        web.onPause();
+        // Android's microphone question also pauses us. Pausing the page then makes YouTube
+        // close its listening screen, while the microphone still opens and stays on.
+        if (pendingMic == null && micAsked == 0) web.onPause();
         CookieManager.getInstance().flush();
         pausedAt = SystemClock.elapsedRealtime();
+    }
+
+    @Override
+    protected void onStart() {
+        super.onStart();
+        stopped = false;
+    }
+
+    @Override
+    protected void onStop() {
+        super.onStop();
+        stopped = true;
+        // YouTube would wait for this recording when the user comes back.
+        int listening = mic.stop();
+        if (listening != 0) micCall("failed(" + listening + ",'AbortError')");
+        web.onPause();   // left the app while the microphone question was open
+        // A fresh start after a long break also stops us, but the user is coming back.
+        if (updater != null && !isChangingConfigurations()) updater.left();
     }
 
     @Override
@@ -325,6 +374,7 @@ public class MainActivity extends Activity implements PhoneRemote.Player, Update
         ip = localIp();   // the TV may have joined another network meanwhile
         updateBadge();
         if (remote != null) remote.refresh();   // the microphone may have been allowed in Settings
+        if (updater != null) updater.entered();
     }
 
     @Override
@@ -335,6 +385,7 @@ public class MainActivity extends Activity implements PhoneRemote.Player, Update
 
     @Override
     protected void onDestroy() {
+        mic.stop();
         if (remote != null) remote.stop();
         if (updater != null) updater.stop();
         if (web != null) {
@@ -378,6 +429,20 @@ public class MainActivity extends Activity implements PhoneRemote.Player, Update
                 return;
             }
             if (a.remote != null) a.remote.refresh();
+        }
+
+        /**
+         * YouTube's voice search wants to listen. The answer goes to __ctMic in inject.js.
+         * Every frame on the page can call this, such as an ad, so it takes the key.
+         */
+        @JavascriptInterface
+        public void micStart(String key, final int id) {
+            if (a.micKey.equals(key)) a.runOnUiThread(() -> a.startMic(id));
+        }
+
+        @JavascriptInterface
+        public void micStop(String key, final int id) {
+            if (a.micKey.equals(key)) a.runOnUiThread(() -> a.mic.stop(id));
         }
 
         /** A video finished playing. Returns the next queued video to open, or "". */
@@ -501,6 +566,8 @@ public class MainActivity extends Activity implements PhoneRemote.Player, Update
         @Override
         public void onPageStarted(WebView view, String url, Bitmap favicon) {
             a.pageReady = false;
+            a.mic.stop();   // whoever listened, or asked to, is gone
+            a.micAsked = 0;
             // Backup path in case the page didn't come through loadWithScript().
             if (isYouTube(Uri.parse(url).getHost())) view.evaluateJavascript(a.script, null);
         }
@@ -681,9 +748,39 @@ public class MainActivity extends Activity implements PhoneRemote.Player, Update
         }
     }
 
+    /** Records for the page, after Android's question the first time. UI thread only. */
+    void startMic(int id) {
+        if (stopped || web == null || web.getUrl() == null
+                || !isYouTube(Uri.parse(web.getUrl()).getHost())) {
+            micCall("failed(" + id + ",'NotAllowedError')");
+            return;
+        }
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+            mic.start(id);
+            web.postDelayed(() -> mic.giveUpUnlessOpen(id), 5000);
+            return;
+        }
+        boolean asking = micAsked != 0;
+        if (asking) micCall("failed(" + micAsked + ",'AbortError')");
+        micAsked = id;
+        if (!asking) requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, MIC_REQUEST);
+    }
+
+    /** Runs a microphone call from inject.js on the TV page. UI thread only. */
+    private void micCall(String call) {
+        if (web != null) web.evaluateJavascript("window.__ctMic&&__ctMic." + call, null);
+    }
+
     @Override
     public void onRequestPermissionsResult(int code, String[] perms, int[] results) {
         if (remote != null) remote.refresh();
+        if (code == MIC_REQUEST && micAsked != 0) {
+            int id = micAsked;
+            micAsked = 0;
+            stopped = false;   // before Android 12 the answer comes before onStart()
+            if (results.length > 0 && results[0] == PackageManager.PERMISSION_GRANTED) startMic(id);
+            else micCall("failed(" + id + ",'NotAllowedError')");
+        }
         if (code != MIC_REQUEST || pendingMic == null) return;
         if (results.length > 0 && results[0] == PackageManager.PERMISSION_GRANTED) {
             pendingMic.grant(new String[]{PermissionRequest.RESOURCE_AUDIO_CAPTURE});

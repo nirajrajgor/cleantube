@@ -47,8 +47,10 @@ final class Updater {
     private static final String ACTION_STATUS = "com.cleantube.tv.INSTALL_STATUS";
 
     // Before Android 12 any app on the TV can send ACTION_STATUS. Only Android's answers to our
-    // own installs carry this key.
-    private static final String KEY = UUID.randomUUID().toString();
+    // own installs carry this key. It is saved, because a prompt can outlive CleanTube.
+    private final String key;
+
+    private static volatile int abandoned = -1;   // the last session we gave up ourselves
 
     // The Updater of the open app, for InstallResult. Only used on the main thread.
     static Updater alive;
@@ -79,7 +81,7 @@ final class Updater {
         @Override
         public void onReceive(Context c, Intent i) {
             try {
-                if (!KEY.equals(i.getStringExtra("key"))) return;
+                if (!key.equals(i.getStringExtra("key"))) return;
             } catch (RuntimeException e) {   // another app sent something unreadable
                 return;
             }
@@ -96,6 +98,9 @@ final class Updater {
         } catch (Exception ignored) {}
         installed = v;
         prefs = prefs(activity);
+        String saved = prefs.getString("key", "");
+        key = saved.isEmpty() ? UUID.randomUUID().toString() : saved;
+        if (saved.isEmpty()) prefs.edit().putString("key", key).commit();
         alive = this;
         if (Build.VERSION.SDK_INT < 31) activity.registerReceiver(receiver, new IntentFilter(ACTION_STATUS));
     }
@@ -123,10 +128,10 @@ final class Updater {
     void result(Intent i) {
         int code = i.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE);
         int session = i.getIntExtra(PackageInstaller.EXTRA_SESSION_ID, -1);
-        if (code == PackageInstaller.STATUS_PENDING_USER_ACTION
-                && Build.VERSION.SDK_INT >= 31 && !isVisible()) {
-            // Android can still ask, e.g. within 30 seconds of the last update. Don't put
-            // its prompt over another app. Show it when the user comes back.
+        if (code == PackageInstaller.STATUS_PENDING_USER_ACTION && !isVisible()) {
+            // The user left during the download, or Android 12 and up still asks, e.g. within
+            // 30 seconds of the last update. Don't put the prompt over another app, and from
+            // Android 10 on that is blocked. Show it when the user comes back.
             synchronized (this) {
                 askOnReturn = true;
             }
@@ -140,6 +145,7 @@ final class Updater {
             }
             confirm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
             if (Build.VERSION.SDK_INT >= 31) prefs.edit().putInt("askedId", session).commit();
+            if (unknownSourcesOff()) prefs.edit().putString("blocked", sentVersion()).commit();
             set("confirm", 100, "");
             activity.startActivity(confirm);
             // Android closes the app it updates and never reopens it.
@@ -151,6 +157,8 @@ final class Updater {
             // The user canceled nothing. Android reports our own abandon() this way, and it may
             // when it blocks an update that installs without a prompt. The next start asks.
             if (session == prefs.getInt("sentId", -1)) set("available", 0, "");
+        } else if (code == PackageInstaller.STATUS_FAILURE_ABORTED && session >= 0 && session == abandoned) {
+            // Our own abandon() before Android 12, not the user.
         } else if (code == PackageInstaller.STATUS_FAILURE_ABORTED) {
             // Cancel means later: don't ask again until the next version.
             if (Build.VERSION.SDK_INT < 31) skip(sentVersion());
@@ -244,7 +252,7 @@ final class Updater {
         }
         int flags = PendingIntent.FLAG_UPDATE_CURRENT;
         Intent result = new Intent(ACTION_STATUS).setPackage(activity.getPackageName())
-                .putExtra("key", KEY);
+                .putExtra("key", key);
         if (Build.VERSION.SDK_INT >= 31) {
             flags |= PendingIntent.FLAG_MUTABLE;   // Android fills in the result
             result = new Intent(activity, InstallResult.class);
@@ -311,6 +319,7 @@ final class Updater {
 
     private static void abandon(Context c, int id) {
         if (id < 0) return;
+        abandoned = id;
         // Forget it first, so the cancel Android reports for it is not taken for the user's.
         SharedPreferences prefs = prefs(c);
         if (id == prefs.getInt("sentId", -1)) prefs.edit().remove("sentId").commit();
@@ -404,7 +413,8 @@ final class Updater {
                 }
                 boolean replace = dropOutdated();
                 boolean resume = tag.equals(prefs.getString("pending", "")) && allowed();
-                boolean skipped = tag.equals(prefs.getString("skipped", ""));
+                boolean skipped = tag.equals(prefs.getString("skipped", ""))
+                        || (unknownSourcesOff() && tag.equals(prefs.getString("blocked", "")));
                 if ("confirm".equals(status())) {
                     // Android's prompt for the last install opened during this check.
                 } else if (newer && installing(tag)) {
@@ -465,6 +475,15 @@ final class Updater {
 
     private synchronized boolean isReady() {
         return readyId >= 0 && readyVersion.equals(latest);
+    }
+
+    /**
+     * Android 7 blocks the install while "Unknown sources" is off, and never reports that the
+     * user closed its message. So that message shows once per version until it is turned on.
+     */
+    private boolean unknownSourcesOff() {
+        return Build.VERSION.SDK_INT < 26 && Settings.Secure.getInt(activity.getContentResolver(),
+                Settings.Secure.INSTALL_NON_MARKET_APPS, 1) == 0;
     }
 
     private boolean allowed() {

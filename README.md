@@ -116,6 +116,8 @@ Version 1.0 can't update itself. Install the newest version over it. Your settin
 - **24fps judder.** Most films are 24fps. If the TV has no 24Hz mode, slow camera pans can look slightly jerky. The TV's motion smoothing setting can hide this.
 - **No HDR.** HDR videos play in SDR, because HDR streams stutter in the web view.
 - **Lower quality on weak TVs.** Auto quality skips 4K at 60fps and 1440p at 60fps, because many TVs drop frames on them. You can still pick them manually.
+- **Old web views.** On Android 7, videos may not play until Android System WebView is updated from the Play Store. The page opens, but YouTube's player doesn't run on version 53.
+- **Voice search.** Tested with one TV remote. It is untested on Fire TV.
 - **Breakage.** A YouTube change can bring ads back or break playback until the app is updated.
 - **Account risk.** If you sign in, Google could flag your account for using a modified client. Watching without signing in carries no account risk.
 

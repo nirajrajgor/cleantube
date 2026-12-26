@@ -138,6 +138,13 @@ nav .pip{position:absolute;top:6px;left:calc(50% + 8px);width:10px;height:10px;b
 .btn.wide{display:flex;justify-content:center;width:100%;margin-top:14px}
 .hint{font-size:13px;color:var(--muted);margin:10px 0 0}
 .hint.err{color:var(--pri)}
+.opt{display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;margin-top:14px;padding:14px 0 0;border:0;border-top:1px solid var(--line);background:none;text-align:left}
+.opt b{display:block;font-size:15px}
+.opt small{display:block;font-size:13px;color:var(--muted);margin-top:1px}
+.opt i{position:relative;flex:none;width:46px;height:28px;border-radius:14px;background:var(--muted);transition:background .15s}
+.opt i::after{content:"";position:absolute;left:3px;top:3px;width:22px;height:22px;border-radius:50%;background:#fff;transition:transform .15s}
+.opt[aria-checked=true] i{background:var(--ok)}
+.opt[aria-checked=true] i::after{transform:translateX(18px)}
 #dev{margin-top:12px}
 #dev dl{margin:12px 0 0;font-size:14px}
 #dev dl div{display:flex;justify-content:space-between;gap:12px;padding:8px 0;border-top:1px solid var(--line)}
@@ -240,6 +247,7 @@ nav .pip{position:absolute;top:6px;left:calc(50% + 8px);width:10px;height:10px;b
       <button class="btn pri wide" id="upInstall" type="button" hidden></button>
       <button class="btn wide" id="upCheck" type="button">Check for updates</button>
       <p class="hint" id="upHint" hidden></p>
+      <button class="opt" id="upBeta" type="button" role="switch" aria-checked="false"><span><b>Get beta updates</b><small>Try new versions early. They may have bugs.</small></span><i></i></button>
     </div>
     <div class="card" id="dev" hidden>
       <div class="st"><span class="ic"><svg><use href="#i-tv"/></svg></span><div><b>About this TV</b><small>Include this when you report a problem</small></div></div>
@@ -468,13 +476,15 @@ var STEPS={
 };
 function renderUpdate(){
   var u=S.update;if(!u)return;
-  var s=u.status,l=u.latest,have='Version '+u.installed+' on this TV';
-  var can=!!l&&newer(l,u.installed),retry=s==='failed'&&can;
+  var s=u.status,l=u.latest,has=u.installed+(u.installedBeta?' beta':''),have='Version '+has+' on this TV';
+  var can=!!l&&newer(l,u.installed);
+  if(u.latestBeta)l+=' beta';
+  var retry=s==='failed'&&can;
   // icon, its color, headline, line under it
   var v={
     checking:['refresh','','Checking for updates...',have],
     uptodate:['check','ok','CleanTube is up to date',have],
-    available:['arrow','up','Version '+l+' is available','This TV has '+u.installed],
+    available:['arrow','up','Version '+l+' is available','This TV has '+has],
     setup:['tv','up','One-time setup on the TV','Android asks once, before the first update'],
     downloading:['arrow','up','Updating to '+l,'Downloading on the TV, '+u.progress+'%'],
     ready:['check','ok','Version '+l+' is ready','It installs when you leave CleanTube'],
@@ -494,9 +504,11 @@ function renderUpdate(){
   $('upCheck').hidden=s==='available'||s==='downloading'||retry;
   $('upCheck').disabled=s==='checking';
   $('upCheck').textContent=s==='failed'?'Try again':steps.length?'Check again':'Check for updates';
-  var hint=u.error||(s==='available'?(u.quiet?'It installs when you leave CleanTube.':'You confirm once with the TV remote.'):'');
+  var hint=u.error||(s==='available'?(u.quiet?'It installs when you leave CleanTube.':'You confirm once with the TV remote.'):
+    s==='uptodate'&&u.installedBeta&&!u.beta?'You keep this beta until the next full version.':'');
   $('upHint').textContent=hint;$('upHint').hidden=!hint;
   $('upHint').classList.toggle('err',!!u.error);
+  $('upBeta').setAttribute('aria-checked',!!u.beta);
   // A dot on the Settings tab while an update waits for you.
   $('upPip').hidden=!(s==='available'||steps.length||retry);
 }
@@ -532,7 +544,7 @@ function renderDevice(){
 }
 function copyDevice(){
   var t=document.createElement('textarea'),ok=false;
-  t.value=['CleanTube '+(S.update?S.update.installed:'')].concat(deviceRows().map(function(r){return r.join(': ')})).join('\n');
+  t.value=['CleanTube '+(S.update?S.update.installed+(S.update.installedBeta?' beta':''):'')].concat(deviceRows().map(function(r){return r.join(': ')})).join('\n');
   t.readOnly=true;t.style.cssText='position:fixed;top:0;left:0;opacity:0;font-size:16px';
   document.body.appendChild(t);t.select();t.setSelectionRange(0,t.value.length);
   // Browsers only offer navigator.clipboard on https pages, and this one is http.
@@ -791,6 +803,7 @@ document.addEventListener('click',function(e){
   if(b.id==='sugRefresh'){if(S.queue.length)loadSug(true);return}
   if(b.id==='upCheck'){post({action:'checkUpdate'});return}
   if(b.id==='devCopy'){copyDevice();return}
+  if(b.id==='upBeta'){post({action:'setBeta',on:!S.update.beta});return}
   if(b.id==='upInstall'){post({action:'installUpdate'}).then(function(ok){if(ok)toast('Starting update on TV')});return}
   // History and playlists can't be put back, so removing from them asks first and says when it's done.
   if(b.id==='hisClear'){if(confirm('Clear the watch history on this TV?'))post({action:'clearHistory'}).then(function(ok){if(ok)toast('History cleared')});return}

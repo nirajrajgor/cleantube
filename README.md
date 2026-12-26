@@ -101,6 +101,8 @@ CleanTube looks for a new version when it opens. The phone remote's Settings tab
 
 The first time, Android asks once to allow installs from CleanTube. Turn it on, then press Back.
 
+To try new versions early, turn on **Get beta updates** in the phone remote's Settings tab. Turning it off again keeps the beta until the next full version.
+
 Version 1.0 can't update itself. Install the newest version over it. Your settings are kept.
 
 ## FAQ

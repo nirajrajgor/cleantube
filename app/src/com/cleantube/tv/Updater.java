@@ -44,6 +44,10 @@ final class Updater {
 
     private static final String LATEST =
             "https://api.github.com/repos/nirajrajgor/cleantube/releases/latest";
+    // With "Get beta updates" on. A beta is a release marked "pre-release" on GitHub, which
+    // LATEST leaves out. Its tag is a plain, higher number, like v1.11.1.
+    private static final String ALL =
+            "https://api.github.com/repos/nirajrajgor/cleantube/releases?per_page=20";
     private static final String ACTION_STATUS = "com.cleantube.tv.INSTALL_STATUS";
 
     // Before Android 12 any app on the TV can send ACTION_STATUS. Only Android's answers to our
@@ -66,6 +70,7 @@ final class Updater {
     // Guarded by this.
     private String latest = "";
     private String apkUrl = "";
+    private boolean latestBeta;
     // idle, checking, uptodate, available, setup, downloading, ready, confirm, failed
     private String status = "idle";
     private int progress;
@@ -332,7 +337,8 @@ final class Updater {
         try {
             return new JSONObject().put("installed", installed).put("latest", latest)
                     .put("status", status).put("progress", progress).put("error", error)
-                    .put("quiet", quiet());
+                    .put("quiet", quiet()).put("beta", beta()).put("latestBeta", latestBeta)
+                    .put("installedBeta", installed.equals(prefs.getString("betaVersion", "")));
         } catch (JSONException e) {
             return new JSONObject();
         }
@@ -340,6 +346,29 @@ final class Updater {
 
     synchronized String latest() {
         return latest;
+    }
+
+    private boolean beta() {
+        return prefs.getBoolean("beta", false);
+    }
+
+    /** The "Get beta updates" switch. Turning it off gives up a beta that is not installed yet. */
+    void setBeta(boolean on) {
+        if (on == beta()) return;
+        prefs.edit().putBoolean("beta", on).commit();
+        boolean drop;
+        synchronized (this) {
+            drop = !on && latestBeta;
+            if (drop) {
+                latest = "";
+                apkUrl = "";
+                latestBeta = false;
+            }
+        }
+        // It never got its try without a prompt, so it keeps that for when betas are on again.
+        if (drop && dropOutdated()) prefs.edit().remove("quietTried").commit();
+        // Behind a check or download that is still running with the old choice.
+        worker.execute(() -> check(false));
     }
 
     /** The user chose Later: no automatic prompt again until the next version. */
@@ -358,6 +387,11 @@ final class Updater {
 
     private void set(String status, int progress, String error) {
         synchronized (this) {
+            // The beta this was about is gone, because the user turned betas off.
+            if (status.equals("available") && compare(latest, installed) <= 0) {
+                status = "uptodate";
+                error = "";
+            }
             this.status = status;
             this.progress = progress;
             this.error = error;
@@ -392,24 +426,24 @@ final class Updater {
         worker.execute(() -> {
             if (auto) dropLeftovers();
             try {
-                HttpURLConnection c = open(LATEST);
+                boolean betas = beta();
+                HttpURLConnection c = open(betas ? ALL : LATEST);
                 c.setRequestProperty("Accept", "application/vnd.github+json");
                 if (c.getResponseCode() != 200) throw new IOException("GitHub answered " + c.getResponseCode());
                 JSONObject r;
                 try (InputStream in = c.getInputStream()) {
-                    r = new JSONObject(new String(MainActivity.readAll(in), "UTF-8"));
+                    String body = new String(MainActivity.readAll(in), "UTF-8");
+                    r = betas ? highest(new JSONArray(body)) : new JSONObject(body);
                 }
-                String tag = r.optString("tag_name").replaceFirst("^[vV]", "");
-                String url = "";
-                JSONArray assets = r.optJSONArray("assets");
-                for (int i = 0; assets != null && i < assets.length(); i++) {
-                    JSONObject a = assets.getJSONObject(i);
-                    if (a.optString("name").endsWith(".apk")) url = a.optString("browser_download_url");
-                }
+                String tag = version(r), url = apk(r);
+                boolean isBeta = r.optBoolean("prerelease");
+                // A beta that worked can become the full release without a new number.
+                if (tag.equals(installed)) markBeta(isBeta ? tag : "");
                 boolean newer = !url.isEmpty() && compare(tag, installed) > 0;
                 synchronized (this) {
                     latest = tag;
                     apkUrl = url;
+                    latestBeta = isBeta;
                 }
                 boolean replace = dropOutdated();
                 boolean resume = tag.equals(prefs.getString("pending", "")) && allowed();
@@ -435,6 +469,37 @@ final class Updater {
         });
     }
 
+    private static String version(JSONObject release) {
+        return release.optString("tag_name").replaceFirst("^[vV]", "");
+    }
+
+    private static String apk(JSONObject release) {
+        String url = "";
+        JSONArray assets = release.optJSONArray("assets");
+        for (int i = 0; assets != null && i < assets.length(); i++) {
+            JSONObject a = assets.optJSONObject(i);
+            if (a != null && a.optString("name").endsWith(".apk")) url = a.optString("browser_download_url");
+        }
+        return url;
+    }
+
+    /** The release with the highest version that has an APK. GitHub sorts them by date. */
+    private static JSONObject highest(JSONArray releases) throws IOException {
+        JSONObject best = null;
+        for (int i = 0; i < releases.length(); i++) {
+            JSONObject r = releases.optJSONObject(i);
+            if (r == null || r.optBoolean("draft") || apk(r).isEmpty()) continue;
+            if (best == null || compare(version(r), version(best)) > 0) best = r;
+        }
+        if (best == null) throw new IOException("No release");
+        return best;
+    }
+
+    /** Remembers which version is a beta, so the phone can say so once it is installed. */
+    private void markBeta(String version) {
+        prefs.edit().putString("betaVersion", version).commit();
+    }
+
     /** Downloads the update and hands it to Android, now or when the user leaves. */
     void install() {
         install(false);
@@ -443,10 +508,12 @@ final class Updater {
     /** setupSeen: the user already read the one-time setup steps. */
     void install(boolean setupSeen) {
         final String url, version;
+        final boolean isBeta;
         synchronized (this) {
             if (busy() || apkUrl.isEmpty() || compare(latest, installed) <= 0) return;
             url = apkUrl;
             version = latest;
+            isBeta = latestBeta;
         }
         if (isReady()) {   // already downloaded
             set("ready", 0, "");
@@ -470,7 +537,7 @@ final class Updater {
                 prefs.edit().remove("pending").apply();
             }
         }
-        if (start("downloading")) worker.execute(() -> download(url, version));
+        if (start("downloading")) worker.execute(() -> download(url, version, isBeta));
     }
 
     private synchronized boolean isReady() {
@@ -490,7 +557,7 @@ final class Updater {
         return Build.VERSION.SDK_INT < 26 || activity.getPackageManager().canRequestPackageInstalls();
     }
 
-    private void download(String url, String version) {
+    private void download(String url, String version, boolean isBeta) {
         PackageInstaller pi = activity.getPackageManager().getPackageInstaller();
         int id = -1;
         // Not when Android has to ask for installs from CleanTube first: that needs the screen.
@@ -510,7 +577,7 @@ final class Updater {
                     byte[] buf = new byte[16384];
                     long done = 0;
                     int last = -1, n;
-                    while ((n = in.read(buf)) > 0) {
+                    while (!(isBeta && !beta()) && (n = in.read(buf)) > 0) {
                         out.write(buf, 0, n);
                         done += n;
                         int pct = size > 0 ? (int) (done * 100 / size) : 0;
@@ -521,6 +588,13 @@ final class Updater {
                     }
                     s.fsync(out);
                 }
+                if (isBeta && !beta()) {   // turned off during the download
+                    abandon(id);
+                    set("idle", 0, "");
+                    check(false);
+                    return;
+                }
+                if (isBeta) markBeta(version);
                 if (!quiet) commit(s, id, version);
             }
             if (quiet) {

@@ -414,6 +414,9 @@ final class PhoneRemote {
             case "checkUpdate":
                 updater.check(false);
                 break;
+            case "setBeta":
+                updater.setBeta(c.optBoolean("on"));
+                break;
             case "installUpdate":
                 updater.install();
                 break;

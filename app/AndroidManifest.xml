@@ -3,9 +3,14 @@
     package="com.cleantube.tv">
 
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Voice search. Without MODIFY_AUDIO_SETTINGS the web view can't open the microphone:
+         "NotReadableError: Could not start audio source". Android grants it without asking. -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
-    <!-- One-click updates from the GitHub release. Android still asks on the TV. -->
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
+    <!-- One-click updates from the GitHub release. Android asks on the TV before version 12.
+         From 12 on, the second permission lets an app update itself without asking. -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION" />
 
     <uses-feature android:name="android.software.leanback" android:required="false" />
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
@@ -31,5 +36,8 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <!-- Install results from Android 12 on, also when CleanTube is not running. -->
+        <receiver android:name=".InstallResult" android:exported="false" />
     </application>
 </manifest>

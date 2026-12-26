@@ -493,6 +493,133 @@
     };
   }
 
+  // ---------- 5. Voice search ----------
+  // YouTube records through getUserMedia. The web view can't reach the microphone in a TV
+  // remote, so the app records instead (see Mic.java) and sends the sound here in small
+  // pieces. We play them into a stream that YouTube can't tell from a microphone.
+  var devices = navigator.mediaDevices;
+  if (Native && Native.micStart && devices && devices.getUserMedia && window.AudioContext) {
+    var webMic = devices.getUserMedia.bind(devices);
+    var micKey = '@MIC_KEY@';      // filled in by the app
+    var micId = 0, micNow = null;   // the recording YouTube asked for last
+    // YouTube says "Speak now" at once, but a remote can need over a second to connect and
+    // everything said before that is lost. Until then its search box asks to wait.
+    var waitStyle = null;
+    var micWait = function (on) {
+      if (on && !waitStyle) {
+        waitStyle = document.createElement('style');
+        waitStyle.textContent = 'ytlr-text-box>*{visibility:hidden!important}' +
+          'ytlr-text-box::before{content:"Wait, connecting the mic...";position:absolute;left:0;top:0;' +
+          'height:100%;padding-left:1.35vw;display:flex;align-items:center;white-space:nowrap;' +
+          'font-size:1.875vw;font-weight:500;color:#ffb74d}';
+        document.documentElement.appendChild(waitStyle);
+      } else if (!on && waitStyle) {
+        waitStyle.parentNode && waitStyle.parentNode.removeChild(waitStyle);
+        waitStyle = null;
+      }
+    };
+    var endMic = function (m) {
+      if (m.ended) return;
+      m.ended = true;
+      clearTimeout(m.waiting);
+      if (micNow === m) micWait(false);
+      if (micNow === m) {
+        micNow = null;
+        try { Native.micStop(micKey, m.id); } catch (e) {}
+      }
+      if (m.audio) m.audio.close().catch(function () {});
+    };
+    // Ends a recording that YouTube didn't stop itself.
+    var dropMic = function (m, name) {
+      endMic(m);
+      if (m.given) {   // like a microphone that was unplugged
+        m.track.stop();
+        m.track.dispatchEvent(new Event('ended'));
+      } else {
+        m.reject(new DOMException('No microphone', name));
+      }
+    };
+    window.__ctMic = {
+      started: function (id) {
+        var m = micNow;
+        if (!m || m.id !== id || m.out) return;
+        // A microphone that sends plain silence until someone talks never counts as ready.
+        m.waiting = setTimeout(function () { if (micNow === m) micWait(false); }, 3000);
+        try {
+          try {   // "none" keeps an even pace, see below. Older web views ignore it.
+            m.audio = new AudioContext({ sampleRate: 16000, sinkId: { type: 'none' } });
+          } catch (e) {
+            m.audio = new AudioContext();
+          }
+          m.out = m.audio.createMediaStreamDestination();
+          m.out.channelCount = 1;
+          var track = m.out.stream.getAudioTracks()[0], stop = track.stop.bind(track);
+          track.stop = function () { stop(); endMic(m); };
+          m.track = track;
+          m.next = 0;
+          // A web view that won't play sound would leave YouTube listening to nothing.
+          var fail = function () { window.__ctMic.failed(id, 'NotReadableError'); };
+          var late = setTimeout(fail, 2000);
+          m.audio.resume().then(function () {
+            clearTimeout(late);
+            if (m.ended) return;
+            m.given = true;
+            m.resolve(m.out.stream);
+          }, fail);
+        } catch (e) {
+          endMic(m);
+          m.reject(e);
+        }
+      },
+      ready: function (id) {
+        if (micNow && micNow.id === id) micWait(false);
+      },
+      sound: function (id, pcm) {
+        var m = micNow;
+        if (!m || m.id !== id || !m.out) return;
+        var bytes = atob(pcm), n = bytes.length >> 1;
+        var audio = m.reader ? m.reader.context : m.audio;
+        var piece = audio.createBuffer(1, n, 16000), to = piece.getChannelData(0);
+        for (var i = 0; i < n; i++) {
+          to[i] = ((bytes.charCodeAt(2 * i) | bytes.charCodeAt(2 * i + 1) << 8) << 16 >> 16) / 32768;
+        }
+        var src = audio.createBufferSource();
+        src.buffer = piece;
+        src.connect(m.reader || m.out);
+        // Some TVs deliver three pieces at once. Start 250 ms late so that one is always waiting.
+        if (m.next < audio.currentTime) m.next = audio.currentTime + 0.25;
+        src.start(m.next);
+        m.next += piece.duration;
+      },
+      failed: function (id, name) {
+        var m = micNow;
+        if (!m || m.id !== id) return;
+        dropMic(m, name);
+      }
+    };
+    // YouTube reads the stream with createMediaStreamSource. Between the two is a small buffer,
+    // and a TV that plays sound in bursts of 144 ms overflows it: "funny cat videos" arrived as
+    // "videos". So when YouTube reads our stream, we play straight into its own audio graph.
+    var source = AudioContext.prototype.createMediaStreamSource;
+    AudioContext.prototype.createMediaStreamSource = function (stream) {
+      var m = micNow;
+      if (!m || !m.out || stream !== m.out.stream) return source.apply(this, arguments);
+      m.reader = this.createGain();
+      m.reader.mediaStream = stream;
+      m.next = 0;
+      return m.reader;
+    };
+    devices.getUserMedia = function (want) {
+      if (!want || !want.audio || want.video) return webMic(want);
+      return new Promise(function (resolve, reject) {
+        if (micNow) dropMic(micNow, 'AbortError');
+        micNow = { id: ++micId, resolve: resolve, reject: reject };
+        micWait(true);
+        Native.micStart(micKey, micId);
+      });
+    };
+  }
+
   // "Exit YouTube?" -> Yes closes the app.
   window.close = function () {
     try { if (Native) Native.exitApp(); } catch (e) {}

@@ -6,6 +6,7 @@ import android.app.AlertDialog;
 import android.content.pm.PackageManager;
 import android.graphics.Bitmap;
 import android.graphics.Color;
+import android.graphics.drawable.BitmapDrawable;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -76,6 +77,7 @@ public class MainActivity extends Activity implements PhoneRemote.Player, Update
     Updater updater;
     TextView badge;
     boolean onWatchPage;
+    boolean roomForQr;     // the page has nothing of its own in the corner, such as a sign-in code
     String ip;             // the TV's Wi-Fi address, looked up on start and resume
     boolean backPressed;   // saw the Back press, so its release is ours
     long pausedAt;         // when we left the screen (elapsedRealtime), 0 while on it
@@ -98,13 +100,13 @@ public class MainActivity extends Activity implements PhoneRemote.Player, Update
         web.setFocusable(true);
         web.setFocusableInTouchMode(true);
 
-        // The phone remote's address, in a corner of the screen while browsing (not watching).
+        // The phone remote's QR code and address, in a corner of the screen while browsing (not watching).
         badge = new TextView(this);
         badge.setTextColor(Color.WHITE);
         badge.setTextSize(14);
         badge.setBackgroundColor(0xCC000000);
-        int pad = dp(8);
-        badge.setPadding(pad * 2, pad, pad * 2, pad);
+        badge.setGravity(Gravity.CENTER_VERTICAL);
+        badge.setCompoundDrawablePadding(dp(12));
         badge.setVisibility(android.view.View.GONE);
         FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
@@ -262,7 +264,19 @@ public class MainActivity extends Activity implements PhoneRemote.Player, Update
 
     void updateBadge() {
         boolean show = remote != null && remote.port > 0 && ip != null && !onWatchPage;
-        if (show) badge.setText("Phone remote: " + ip + ":" + remote.port);
+        if (show) {
+            String address = ip + ":" + remote.port;
+            String label = "Phone remote" + (roomForQr ? "\n" : ": ") + address;
+            if (!label.contentEquals(badge.getText())) {
+                badge.setText(label);
+                // Whole pixels per module keep the edges sharp for the phone's camera.
+                BitmapDrawable qr = roomForQr
+                        ? new BitmapDrawable(getResources(), QrCode.bitmap("HTTP://" + address, dp(5) / 2)) : null;
+                badge.setCompoundDrawablesWithIntrinsicBounds(qr, null, null, null);
+                if (roomForQr) badge.setPadding(dp(4), dp(4), dp(14), dp(4));
+                else badge.setPadding(dp(16), dp(8), dp(16), dp(8));
+            }
+        }
         badge.setVisibility(show ? android.view.View.VISIBLE : android.view.View.GONE);
     }
 
@@ -450,6 +464,15 @@ public class MainActivity extends Activity implements PhoneRemote.Player, Update
         @JavascriptInterface
         public String videoEnded(String id) {
             return a.remote != null && id != null ? a.remote.onEnded(id) : "";
+        }
+
+        /** Whether the page on screen has room for the phone remote's QR code. */
+        @JavascriptInterface
+        public void roomForQr(boolean room) {
+            a.runOnUiThread(() -> {
+                a.roomForQr = room;
+                a.updateBadge();
+            });
         }
 
         /**

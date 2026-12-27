@@ -10,8 +10,8 @@ import android.graphics.Color;
  */
 final class QrCode {
     private static final String CHARS = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ $%*+-./:";
-    /** White modules around the code. The standard asks for 4, but phones manage with 2. */
-    private static final int MARGIN = 2;
+    /** White modules around the code, as the standard asks. Less is hard to scan over videos. */
+    private static final int MARGIN = 4;
     /** Format bits for error correction level L with mask 0, the only pair used here. */
     private static final int FORMAT = 0x77C4;
 

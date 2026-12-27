@@ -104,7 +104,6 @@ public class MainActivity extends Activity implements PhoneRemote.Player, Update
         badge = new TextView(this);
         badge.setTextColor(Color.WHITE);
         badge.setTextSize(14);
-        badge.setBackgroundColor(0xCC000000);
         badge.setGravity(Gravity.CENTER_VERTICAL);
         badge.setCompoundDrawablePadding(dp(12));
         badge.setVisibility(android.view.View.GONE);
@@ -273,6 +272,8 @@ public class MainActivity extends Activity implements PhoneRemote.Player, Update
                 BitmapDrawable qr = roomForQr
                         ? new BitmapDrawable(getResources(), QrCode.bitmap("HTTP://" + address, dp(5) / 2)) : null;
                 badge.setCompoundDrawablesWithIntrinsicBounds(qr, null, null, null);
+                // Solid behind the QR code: videos showing through distract the phone's camera.
+                badge.setBackgroundColor(roomForQr ? Color.BLACK : 0xCC000000);
                 if (roomForQr) badge.setPadding(dp(4), dp(4), dp(14), dp(4));
                 else badge.setPadding(dp(16), dp(8), dp(16), dp(8));
             }

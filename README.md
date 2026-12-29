@@ -20,7 +20,7 @@ An ad-free YouTube app for Android TV, Google TV, Fire TV and Firestick.
 
 ## Phone remote
 
-Open the address shown in the TV's corner, such as `192.168.1.20:8080`, in your phone's browser. The phone and TV must be on the same Wi-Fi.
+Scan the QR code in the TV's corner with your phone's camera, or open the address next to it, such as `192.168.1.20:8080`, in your phone's browser. The phone and TV must be on the same Wi-Fi.
 
 <img src="docs/phone-remote.png" width="300" alt="Phone remote Home tab with player controls and recently watched videos">
 

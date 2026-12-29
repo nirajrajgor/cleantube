@@ -449,6 +449,24 @@
       v.currentTime = Math.max(0, Math.min(t, end));
     }
   };
+  // The QR code would cover the code on YouTube's sign-in screens, so show it only while
+  // browsing or searching. YouTube names the screen in the body's class.
+  if (Native && Native.roomForQr) {
+    var hadRoom = null;
+    var checkRoom = function () {
+      var room = /\bWEB_PAGE_TYPE_(BROWSE|SEARCH)\b/.test(document.body ? document.body.className : '');
+      if (room === hadRoom) return;
+      hadRoom = room;
+      try { Native.roomForQr(room); } catch (e) {}
+    };
+    var watchScreens = function () {
+      new MutationObserver(checkRoom).observe(document.body, { attributes: true, attributeFilter: ['class'] });
+      checkRoom();
+    };
+    checkRoom();
+    if (document.body) watchScreens();
+    else document.addEventListener('DOMContentLoaded', watchScreens);
+  }
   if (Native && Native.videoEnded) {
     // When a queued video ends, open the next one in the same moment. Stopping the
     // event here keeps YouTube from showing its home screen in between. replace()
